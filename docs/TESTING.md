@@ -59,6 +59,25 @@ The retired SEA//SIDE landing (`components/seaside/**`) and generated JSON under
 - `tests/unit/vercel-web-analytics.test.ts` – Web Analytics config gate + daily/top-path parse; API errors yield empty series (no invented numbers).
 - `tests/unit/telemetry.test.ts` – `parseTelemetryBody` allow-list + path rules.
 - `tests/unit/supabase-server.test.ts` – Supabase config gate + contacts CSV builder.
+- `tests/unit/portal-schema.test.ts` – client portal migrations, static guards with no DB. It checks that:
+  - every table has RLS enabled and its default grants revoked
+  - nothing is granted to `anon`
+  - `event_private`, `update_queue`, `audit_log`, base `todos` and base `services` have no client policy or grant
+  - all policies are SELECT-only and internal documents are excluded
+  - `client_todos` shows `client_label` instead of internal titles
+  - every `security definer` function pins `search_path`
+  - the `client-docs` bucket is private with no storage policies
+  - the committed catalog has 19 services with three tiers each and no PII or bank numbers
+- **Portal RLS leak test** (`bun scripts/verify-portal-rls.mjs`). Manual: it needs the `PORTAL_*` keys in `.env.local`, and it isn't in `bun run ci` because it hits the live portal project. **Required before every portal deploy.** It creates two throwaway clients and users, signs each in with the anon key, and asserts:
+  - cross-client isolation on every table and view
+  - admin-only tables are unreachable
+  - no internal document or to-do title leaks
+  - hidden prices are stripped
+  - direct writes are denied, and RPCs reject the other client's ids
+  - `client-docs` storage access is denied
+  - signed-out anon sees nothing
+
+  It deletes everything it created.
 - `tests/integration/admin-analytics-route.test.ts` – `/admin/api/analytics` auth + configured/unconfigured payloads.
 - `tests/integration/admin-contacts-route.test.ts` – `/admin/api/contacts` auth + Supabase list boundary.
 - `tests/integration/telemetry-route.test.ts` – `POST /api/telemetry` validation, 503 when unset, success path.

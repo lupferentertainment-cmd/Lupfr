@@ -31,3 +31,7 @@ tmp/
 # oh-my-claudecode local session state (never committed)
 .omc/
 .env*
+
+# Client portal: prototype + real-leads seed contain third-party PII (never commit)
+docs/portal/prototype.html
+supabase/seed/*.local.sql

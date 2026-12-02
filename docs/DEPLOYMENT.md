@@ -50,6 +50,13 @@ How it works: `main` is the Vercel **Production Branch** (unchanged). Vercel aut
 - **Optional:** `ADMIN_CONTACTS_SHEET_URL` – browser URL for the Google Sheet that stores phone-list / contacts (source of record). Shown as CTA + iframe embed on `/admin`. Distinct from `GOOGLE_SHEETS_WEBHOOK_URL` (Apps Script `/exec` webhook — not a spreadsheet link).
 - **Optional (in-admin Vercel traffic):** `LUPFR_VERCEL_API_TOKEN` – Vercel access token that can query Web Analytics for the Lupfr project. Pair with `LUPFR_VERCEL_PROJECT_ID` and `LUPFR_VERCEL_TEAM_ID`. **Do not** name these `VERCEL_PROJECT_ID` / `VERCEL_ORG_ID` — those collide with the Vercel CLI.
 - **Optional (contacts + telemetry store):** `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` – server-only. Enables phone-list dual-write, `POST /api/telemetry`, and admin contacts/telemetry panels. Create project + tables (`contacts`, `telemetry_events`) once; RLS enabled with no public policies (service role only).
+- **Client portal (separate Supabase project `fdkmdaroowygygbsxues`; never reuse `SUPABASE_*`):** set these four in Vercel **Preview + Production**:
+  - `PORTAL_SUPABASE_URL`: server
+  - `NEXT_PUBLIC_PORTAL_SUPABASE_URL`: browser, same value
+  - `NEXT_PUBLIC_PORTAL_SUPABASE_ANON_KEY`: browser, limited by RLS
+  - `PORTAL_SUPABASE_SERVICE_ROLE_KEY`: server only, never imported into client components
+
+  `PORTAL_SUPABASE_DB_URL` (the Postgres Session pooler URI) is **local-only**, used by `bun scripts/portal-db.mjs`. Never add it to Vercel.
 
 **Operator entry.** Primary URL: **`https://admin.lupfr.com`** (attach the hostname in Vercel Domains after Preview OK). `proxy.ts` rewrites `admin.lupfr.com` / `admin.localhost` onto `/admin` (same pattern as the blog host). Apex path **`/admin`** also works on Preview and production. Cookie path strategy: **`Path=/admin` on apex hosts**; **`Path=/` on `admin.*` hosts** so the session is sent for rewritten paths like `/login` on the dedicated host.
 
@@ -73,8 +80,20 @@ If missing, add each variable interactively:
 10. `vercel env add LUPFR_VERCEL_TEAM_ID preview` (and production)
 11. `vercel env add SUPABASE_URL preview` (and production)
 12. `vercel env add SUPABASE_SERVICE_ROLE_KEY preview` (and production)
+13. `vercel env add PORTAL_SUPABASE_URL preview` (and production)
+14. `vercel env add NEXT_PUBLIC_PORTAL_SUPABASE_URL preview` (and production)
+15. `vercel env add NEXT_PUBLIC_PORTAL_SUPABASE_ANON_KEY preview` (and production)
+16. `vercel env add PORTAL_SUPABASE_SERVICE_ROLE_KEY preview` (and production)
 
 **Supabase one-time setup (if creating a new project).** Dashboard → New project → run SQL for `contacts` + `telemetry_events` (see `lib/supabase-server.ts` / ops notes in CHANGELOG). Copy Project URL + `service_role` key into Vercel Preview + Production. Historical Sheet rows are not auto-imported — paste `ADMIN_CONTACTS_SHEET_URL` for legacy viewing.
+
+**Client portal database (project `fdkmdaroowygygbsxues`).** Schema changes ship as numbered files in `supabase/migrations/`. Apply them from a developer machine, never from Vercel builds:
+1. Put the Session pooler URI in `.env.local` as `PORTAL_SUPABASE_DB_URL`.
+2. `bun scripts/portal-db.mjs migrate` applies pending files, each in its own transaction. It refuses any other project ref.
+3. `bun scripts/portal-db.mjs seed` is idempotent and loads the catalog plus the gitignored local leads.
+4. `bun scripts/verify-portal-rls.mjs` must pass before any portal deploy.
+
+Apply migrations **before** pushing code that depends on them.
 
 **Preview-first flow (Git).**
 

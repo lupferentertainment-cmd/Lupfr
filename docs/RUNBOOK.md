@@ -44,6 +44,15 @@ When Claude Code (or any AI agent) performs a content update (new events, poster
 
 Use `bun run test` as the single full verification gate before shipping or promoting. It builds under an isolated `.next-ci/<run>` directory so it does not delete `.next/dev`, and it refuses to start the production build while `next dev` is active. The pre-commit hook, GitHub Actions, and Vercel all run this same command. Use `bun run smoke` only for faster local smoke checks; focused gallery checks remain inside the full Vitest coverage run.
 
+## Client portal database
+
+The portal uses its own Supabase project (`fdkmdaroowygygbsxues`); see `docs/DEPLOYMENT.md` → "Client portal database". To change the schema:
+1. Add the next numbered file in `supabase/migrations/`. Never edit a migration that has already been applied.
+2. Run `bun scripts/portal-db.mjs migrate`.
+3. Run `bun scripts/verify-portal-rls.mjs` and `bunx vitest run tests/unit/portal-schema.test.ts`.
+
+`bun scripts/portal-db.mjs status` lists applied and pending files. Every new table must go into the RLS loop in a migration; the unit test fails otherwise. Never put lead PII or bank details in committed seed files.
+
 ## Common failures
 
 | Symptom | Likely cause | Fix |

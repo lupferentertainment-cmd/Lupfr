@@ -4,6 +4,16 @@ All notable project changes are recorded here.
 
 ## [Unreleased]
 
+### Added
+
+- **Client portal V1, step 1: database layer (2026-12-02).**
+  - **Separate project.** The portal (`docs/portal/PORTAL_SPEC.md`) runs on its own Supabase project (`fdkmdaroowygygbsxues`) with its own env names: `PORTAL_SUPABASE_URL`, `NEXT_PUBLIC_PORTAL_SUPABASE_URL`, `NEXT_PUBLIC_PORTAL_SUPABASE_ANON_KEY`, `PORTAL_SUPABASE_SERVICE_ROLE_KEY`, and the local-only `PORTAL_SUPABASE_DB_URL`. The existing contacts/telemetry Supabase setup is unchanged.
+  - **Migrations.** `supabase/migrations/0001–0003` add the spec tables, RLS on every table, the client-safe `client_todos` and `client_services` views, write RPCs that check membership, and a private `client-docs` bucket.
+  - **Tooling.** `scripts/portal-db.mjs` runs migrate/seed/status (Bun SQL, with a project-ref guard). `scripts/verify-portal-rls.mjs` is the two-client leak test.
+  - **Code and tests.** `lib/portal/types.ts`, `tests/unit/portal-schema.test.ts`, and a committed services-catalog seed.
+  - **Gitignored.** The real-leads seed and `docs/portal/prototype.html` contain third-party PII.
+  - No app routes or UI yet.
+
 ### Changed
 
 - **Build: Playfair Display self-hosted (2026-11-24).** `next build` failed on Will's Mac with the same `next/font/google queries have exactly one entry` Turbopack error, this time for Playfair Display (all 16 errors were its font-face blocks; Barlow Condensed and Space Mono loaded). `app/layout.tsx` now loads it with `next/font/local` from `app/fonts/playfair-display-latin-wght.woff2` (variable, latin subset, 400-900, OFL licence beside it; source: `@fontsource-variable/playfair-display` 5.3.0). Same `--font-playfair-display` variable, no CSS changes.

@@ -1,0 +1,79 @@
+# LUPFR Client Portal — Build Spec
+
+Reference prototype: `docs/portal/prototype.html` (open in a browser; "Client view" toggles roles). Match its look, copy and layout. It stores data in localStorage — replace with Supabase.
+
+## Existing code to build on (check first)
+- Operator admin already exists at `/admin` (admin.lupfr.com) with its own login (`ADMIN_*` env vars). Reuse its admin session check and patterns. **Supabase: the portal uses its own project (`fdkmdaroowygygbsxues`) with `PORTAL_*` env names. It never touches the site's contacts/telemetry project (`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`, `lib/supabase-server.ts`)** (owner decision, 2026-12-02).
+- Portal admin pages live inside the existing `/admin`. Client pages live at `/portal`.
+
+## Stack
+- Next.js (this repo), Supabase Auth (email magic link for clients), Postgres + Row Level Security, Storage (private bucket `client-docs`).
+- Keys only in `.env.local` / Vercel env: `PORTAL_SUPABASE_URL`, `NEXT_PUBLIC_PORTAL_SUPABASE_URL`, `NEXT_PUBLIC_PORTAL_SUPABASE_ANON_KEY`, `PORTAL_SUPABASE_SERVICE_ROLE_KEY` (server only, never imported into client components). `PORTAL_SUPABASE_DB_URL` is local-only (migrations), never in Vercel. Schema: `supabase/migrations/`; see `docs/ARCHITECTURE.md` → "Client portal: data layer".
+
+## Security (non-negotiable)
+- RLS on every table. Clients read only their own client's rows. Admin-only data lives in admin-only tables with no client policy.
+- All admin reads/writes go through server code after an admin session check.
+- Harden `/admin`: rate-limit login, long password; add TOTP 2FA if feasible.
+- Never store bank account/routing numbers in code. Payment instructions live in the database, shown only to signed-in clients.
+- Before go-live: test with a second client login that no other client's data or any admin-only field is reachable (UI, API, network tab).
+
+## Roles
+- **admin** — Will (+ staff later). Full access via `/admin`.
+- **client member** — login tied to one client account; sees only that client at `/portal`.
+
+## Tables
+- `profiles` (id = auth.users.id, email, full_name, role: 'admin' | 'client')
+- `clients` (id, name, type, created_at)
+- `client_members` (client_id, user_id)
+- `events` (id, client_id, name, start_time, end_time, venue, address, arrival_notes, dress_code, age_policy, ticket_url, day_of_contact, brand: 'SEA//SIDE'|'IN//SIDE'|'OUT//SIDE'|'SKI//SIDE'|'HIGH//RISE'|null, sales_stage: 'qualify'|'discovery'|'scoping'|'booked'|'wrapped', date, time_note, location, guests text, brief, addons text[], steps text[8] of 'todo'|'doing'|'done')
+- `event_private` (event_id PK, value numeric null, value_note, contact, owner, status, next_action) — admin only
+- `todos` (id, client_id, event_id null, title, client_label null, due date null, owner: 'client'|'lupfr', done bool). Clients see their own to-dos plus LUPFR to-dos that have a `client_label` (shown instead of the internal title); LUPFR to-dos without one stay internal. Never send the internal title to the client
+- `payments` (id, client_id, label, amount, due date null, paid bool, paid_via text null, pay_url text null, stripe_invoice_id null)
+- `payment_settings` (single row: ACH/wire, Zelle, Venmo, check fields, memo, note) — signed-in read, admin write
+- `messages` (id, client_id, author_id, text, created_at)
+- `documents` (id, client_id, event_id null, category: 'agreement'|'shared'|'internal', kind, status null ('draft'|'awaiting_signature'|'signed' — agreements only), link null, drive_file_id null, created_by, created_at, esign_request_id null). RLS: clients can never select category='internal' (venue agreements, vendor/talent contracts, quotes — these show LUPFR's costs)
+- `services` (id, category, name, subtitle, tiers jsonb: [{tier:'starter'|'elevated'|'premium', price_label, description}]) — seeded from the prototype's SERVICES (source: LUPFR Indicative Service Pricing #RS-002, valid through Mar 31, 2027); admin-editable
+- `service_requests` (id, event_id, service_id, tier, status: 'requested'|'quoted'|'confirmed'|'removed', requested_by, created_at) — replaces addon_requests
+- `portal_settings` (single row: show_prices bool, …)
+- `update_queue` (id, client_id null, event_id null, source: 'gmail'|'drive'|'calendar'|'stripe'|'esign', source_ref, summary, proposed_change jsonb, status: 'pending'|'approved'|'rejected', created_at, decided_at) — admin only
+- `audit_log` (id, actor, action, table_name, row_id, before jsonb, after jsonb, created_at) — admin only, insert-only
+
+Only booked clients go into the portal. Prospects and the sales pipeline can be seeded for admin use but never get client members until booked.
+
+## Pages (all in the prototype)
+- Navigation: no workspace switcher. Admin lands on the Dashboard (pipeline); sidebar = Dashboard, Events, To-dos, Payments, Messages, Clients across all clients. Clicking a deal/client opens that client's page (`/admin/clients/[id]/…`) with a "← Dashboard" button, breadcrumb (Dashboard / Clients / Client) and section tabs (Overview, Events, To-dos, Documents, Payments, Messages). Browser back works. Clients see only their own sidebar sections.
+- `/admin` portal section: Pipeline (KPIs, brand filter, 5 sales-stage columns, Needs attention), Events, To-dos, Payments, Inbox, Clients (+ add client, add member → magic-link invite), **Update queue** (approve/reject AI-proposed changes; approved changes write + audit_log).
+- `/portal` client workspace: Overview (hero + countdown, planning steps, next move, "Add services" menu by category with Starter/Elevated/Premium tiers and indicative prices (admin can hide prices), note), Events, To-dos, Documents, Payments (Pay now → instructions dialog + "I've sent payment" → message), Messages.
+
+## Rules
+- Booked revenue and prospective budgets are separate; blank budgets stay blank.
+- Planning steps are independent statuses, not a sequence.
+- Seed: the deals in the prototype's `seed()` (real LUPFR leads).
+
+## Build phases
+1. Schema + RLS + seed; auth + route guards; `/admin` portal pages; `/portal` client pages; uploads; payment instructions (manual Zelle/Venmo/ACH text). Ship this first.
+2. Stripe Invoicing (card + ACH): create invoice from a payment row, hosted invoice link on "Pay now", webhook `invoice.paid` → mark paid. E-signature (Dropbox Sign or PandaDoc): send proposal from a document row, webhook on completion → mark "Proposal signed" done. Verify webhook signatures.
+3. AI update queue: a scheduled Claude task reads Gmail/Drive/Calendar and inserts `update_queue` rows only (never edits records directly). Will approves in `/admin`.
+
+## Mobile (iPhone-first — most clients will use phones)
+- Match the prototype at ≤760px: sticky top bar (LE logo + LUPFR, breadcrumb below), fixed bottom tab bar with short labels (Home, Events, To-dos, Docs/Pay, Inbox, Clients), sidebar hidden.
+- Respect safe areas (`viewport-fit=cover`, `env(safe-area-inset-*)`); content padded above the tab bar.
+- No sideways page scroll at 360–430px wide. Tables become stacked rows; pipeline columns stack; brand tiles, add-ons, filter chips and client tabs scroll sideways in their own rows.
+- Planning steps render as a vertical list with status on the right.
+- Dialogs open as bottom sheets; inputs ≥16px (prevents iOS zoom); tap targets ≥40px.
+- Test on a real iPhone in Safari before inviting clients.
+
+## File storage
+- **Complete separation from the internal #LUPFR Drive.** The portal never reads or writes #LUPFR. Its credentials have no access to it.
+- v1: Supabase Storage, private bucket `client-docs/{client_id}/{agreement|shared}/…`, served only through signed, short-lived URLs after a permission check.
+- Later (v1.1): mirror to a **separate** Google Shared Drive, "LUPFR Client Portal", one folder per client (`Agreements`, `Client uploads`), accessed by a dedicated service account with access to that Shared Drive only (`drive.file` scope). Clients never get Drive access or links.
+- **Internal docs (venue agreements, vendor/talent contracts, quotes) are never uploaded through the portal.** They stay in #LUPFR. The admin-only "Third-party & vendor contracts" section stores links only, which open only for people who already have #LUPFR access.
+
+## V1 scope (ship first)
+- Auth: magic-link login (Supabase), `/portal` for client members, portal admin inside existing `/admin`. Supabase Auth emails sent through Resend SMTP (RESEND_API_KEY already exists) — the default Supabase mailer is heavily rate-limited.
+- Supabase Auth URL config: Site URL `https://lupfr.com`; redirect URLs `https://lupfr.com/**`, Vercel preview URLs, `http://localhost:3000/**`.
+- Pages: everything in the prototype. Seed only booked clients as client accounts (Phi Psi first); prospects stay admin-only.
+- Payments v1: payment instructions (Zelle/Venmo/ACH text from `payment_settings`) plus an optional `pay_url` per installment — a Stripe Payment Link or hosted invoice URL pasted by admin, shown as "Pay by card or bank". Admin marks paid manually.
+- Documents v1: Supabase Storage as above.
+- Deploy with the repo's existing flow (`ship:dev` preview → `promote:prod`); add env vars in Vercel for Preview and Production.
+- Out of v1: Stripe webhooks/auto-mark-paid, e-signature, Google Drive mirror, AI update queue.

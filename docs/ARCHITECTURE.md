@@ -36,3 +36,29 @@ Shared event-card depth and sheen are CSS-only (`.event-card-depth`, reduced-mot
 **Hero media performance.** `components/hero-desktop.tsx` keeps optimized real-event WebP posters mounted for the active resolved theme — theme-dependent poster/video srcs go through `useHeroTheme()` in `components/hero-shared.tsx`, which resolves **dark** on the server and the first client render (`useSyncExternalStore` hydration gate) before swapping to the visitor's stored theme, so SSR HTML and hydration markup always match (no `next/image` src hydration mismatch) — and plays the optimized real ERIA Marina event loop from `public/hero/hero_event_eria_marina.mp4` on desktop (re-encoded 2026-07-11: libx264 CRF 30, 720p24, audio stripped, `+faststart`; ~1.46 MB vs the ~2.96 MB original at SSIM ≈ 0.97, and `tests/unit/hero-video-performance.test.ts` enforces a ≤1.6 MB byte budget). Hero posters rely on `next/image` priority rather than manual raw-file `<link rel="preload">` tags, so the browser preloads the image URL it actually consumes. If the active video cannot become playable quickly, the poster remains as the fallback. `next.config.mjs` applies immutable cache headers to `/hero/*` media so repeat visits do not revalidate hero assets. Font stacks are declared in `app/globals.css` instead of `next/font/google`, keeping production builds independent of remote Google font fetches.
 
 **Build tooling.** `next.config.mjs` includes a production-only fallback manifest plugin for `next start` compatibility; the plugin is intentionally skipped during `next dev` because dev Webpack emits its own `pages-manifest.json` assets. `scripts/ci.sh` runs production verification in an isolated `NEXT_DIST_DIR` under `.next-ci/` so CI does not delete active dev caches.
+
+**Client portal: data layer (V1 step 1, 2026-12-02).** Spec: `docs/portal/PORTAL_SPEC.md`.
+- **Separate project.** The portal runs on its **own Supabase project** (`fdkmdaroowygygbsxues`) with its own env names: `PORTAL_SUPABASE_URL`, `NEXT_PUBLIC_PORTAL_SUPABASE_URL`, `NEXT_PUBLIC_PORTAL_SUPABASE_ANON_KEY`, `PORTAL_SUPABASE_SERVICE_ROLE_KEY`. It is fully separate from the site's contacts/telemetry project (`SUPABASE_URL` / `lib/supabase-server.ts`), which the portal never reads or writes.
+- **Migrations.** Versioned SQL lives under `supabase/migrations/`:
+  - `0001_portal_schema.sql`: tables
+  - `0002_portal_rls.sql`: RLS, grants, views and RPCs
+  - `0003_portal_storage.sql`: the private `client-docs` bucket
+
+  `scripts/portal-db.mjs` applies them and records each one in `portal_private.schema_migrations`.
+- **Row types.** `lib/portal/types.ts`. The SQL is authoritative.
+
+**Security model:**
+- **RLS on every table.** Default `anon`/`authenticated` grants are revoked; `anon` gets nothing.
+- **Client reads.** Signed-in client members get `SELECT` only on:
+  - their own client's `clients`, `events`, `payments`, `messages`, non-`internal` `documents` and `service_requests`
+  - their own `profiles` and `client_members` rows
+  - the single-row `payment_settings` and `portal_settings`
+
+  Membership is resolved by the `security definer` helper `portal_private.my_client_ids()`.
+- **Admin-only tables.** `event_private`, `update_queue` and `audit_log` have no policy and no grant. `audit_log` is insert-only (enforced by a trigger).
+- **Client-safe views.** Clients never read `todos` directly. The `client_todos` view shows `client_label` in place of a LUPFR to-do's title and drops unlabeled LUPFR to-dos, so internal titles never leave Postgres. The `client_services` view strips `price_label` when `portal_settings.show_prices` is false.
+- **Client writes.** These go only through `security definer` RPCs that re-check membership: `portal_toggle_todo`, `portal_post_message`, `portal_request_service` and `portal_remove_service_request`.
+- **Storage.** The `client-docs` bucket (`{client_id}/{agreement|shared}/…`) is private with **no** `storage.objects` policies. Access happens server-side (service role) after a permission check, through short-lived signed URLs.
+- **Portal admin (later step).** Uses a portal service-role client server-side, behind the existing `/admin` session check. Admin is not a Supabase Auth user, so LUPFR-authored messages carry `author_role='lupfr'` and a null `author_id`.
+
+**Seeds.** The real-leads seed (`supabase/seed/*.local.sql`) and `docs/portal/prototype.html` contain third-party PII and are gitignored. The committed `supabase/seed/portal_catalog.sql` holds only the #RS-002 services catalogue and empty settings rows. Payment details are entered in `/admin`, never in code.
