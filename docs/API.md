@@ -159,6 +159,15 @@ Pages and handlers on the primary host. Every response carries `X-Robots-Tag: no
 
 **`POST /portal/auth/signout`.** Signs out locally, clears `sb-fdkmdaroowygygbsxues-auth-token*`, `303 → /portal/login`.
 
+### Client portal server actions (`app/portal/(authed)/actions.ts`)
+
+Next.js server actions, callable only with a portal session cookie. Each validates its input (`lib/portal/actions-input.ts`), calls a `security definer` RPC **as the signed-in user** (membership is re-checked in Postgres) and revalidates `/portal`. Invalid input or an RPC refusal changes nothing.
+- `toggleTodoAction(id)` → `portal_toggle_todo`: only `owner='client'` to-dos of the user's clients.
+- `postMessageAction(prev, form{client_id, text})` → `portal_post_message`. Text is trimmed, CRLF normalised, 1–4000 chars. Returns `{status: "ok" | "error", message?}`.
+- `requestServiceAction(form{event_id, service_id, tier})` → `portal_request_service` (tier `starter|elevated|premium`; re-requesting switches the tier).
+- `removeServiceRequestAction(form{id})` → `portal_remove_service_request` (status `requested` → `removed`; confirmed requests can't be removed).
+- `selectClientAction(form{client_id})`: sets the httpOnly `portal_client` cookie (path `/portal`, 180 days) and redirects to `/portal`. The id is honoured only if the user is a member of that client.
+
 ---
 
 ## GET /admin/api/export/:resource

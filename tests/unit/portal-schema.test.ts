@@ -77,6 +77,25 @@ describe("portal migrations (static guards)", () => {
     expect(allSql).not.toMatch(/on storage\.objects/i)
   })
 
+  it("0004: clients reach events only via client_events (no sales stage, client-facing phase)", () => {
+    const sql = readSql("0004_portal_client_events.sql")
+    expect(sql).toContain("revoke all on table public.events from anon, authenticated")
+    expect(sql).toContain("drop policy events_select_member on public.events")
+    expect(sql).not.toMatch(/grant[^;]*public\.events\b[^;]*to authenticated/)
+    const viewStart = sql.indexOf("create view public.client_events")
+    const view = sql.slice(viewStart, sql.indexOf("from public.events e", viewStart))
+    // Only the CASE may read sales_stage; it never becomes an output column.
+    expect(view.replace(/case[\s\S]*?end as phase/, "")).not.toMatch(/sales_stage|addons/)
+    for (const phase of ["'Planning'", "'Confirmed'", "'Event week'", "'Wrapped'"]) expect(view).toContain(phase)
+    expect(sql).toContain("with (security_barrier = true)")
+    expect(sql).toContain("where e.client_id in (select portal_private.my_client_ids())")
+    // clients: names only (type is internal)
+    expect(sql).toContain("revoke all on table public.clients from anon, authenticated")
+    expect(sql).toContain("grant select (id, name) on public.clients to authenticated")
+    // service_requests policy no longer reads events as the caller
+    expect(sql).toContain("using (event_id in (select portal_private.my_event_ids()))")
+  })
+
   it("matches the shared constants used by the app", () => {
     for (const brand of PORTAL_BRANDS) expect(schemaSql).toContain(`'${brand}'`)
     for (const stage of SALES_STAGES) expect(schemaSql).toContain(`'${stage}'`)

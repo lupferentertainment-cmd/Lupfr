@@ -104,7 +104,7 @@ try {
     const html = await page.content()
     check("A sees client A", html.includes(clientA.name))
     check("A never receives client B", !html.includes(clientB.name))
-    check("A sees own email", html.includes(userA.email))
+    check("A sees the portal shell", html.includes('data-portal-state="ok"'))
     const cookies = await ctx.cookies()
     const sb = cookies.filter((c) => c.name.startsWith(`sb-${REF}-auth-token`))
     check("session cookie set", sb.length > 0)

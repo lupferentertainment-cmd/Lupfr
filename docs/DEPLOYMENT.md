@@ -91,7 +91,7 @@ If missing, add each variable interactively:
 1. Put the Session pooler URI in `.env.local` as `PORTAL_SUPABASE_DB_URL`.
 2. `bun scripts/portal-db.mjs migrate` applies pending files, each in its own transaction. It refuses any other project ref.
 3. `bun scripts/portal-db.mjs seed` is idempotent and loads the catalog plus the gitignored local leads.
-4. `bun scripts/verify-portal-rls.mjs` must pass before any portal deploy.
+4. `bun scripts/verify-portal-rls.mjs` must pass before any portal deploy. Also run `bun scripts/verify-portal-pages.mjs` against a local dev server (never against a deployed URL; the script refuses non-localhost).
 
 Apply migrations **before** pushing code that depends on them.
 

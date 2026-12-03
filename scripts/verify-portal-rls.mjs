@@ -120,10 +120,24 @@ async function assertClientView(name, sb, me, other, userId) {
   const own = me.client.id
   const theirs = other.client.id
 
-  const clients = await rows(sb, "clients")
+  const clients = await rows(sb, "clients", "id, name")
   check(`${name}: clients = only own`, clients.length === 1 && clients[0].id === own, JSON.stringify(clients.map((c) => c.name)))
+  const clientType = await sb.from("clients").select("type")
+  check(`${name}: clients.type (internal) not readable`, Boolean(clientType.error), "column readable")
 
-  for (const table of ["events", "payments", "messages", "documents"]) {
+  // Events only through client_events: no sales stage, no legacy addons, client-facing phase.
+  const baseEvents = await sb.from("events").select("id").limit(1)
+  check(`${name}: base events table unreachable`, Boolean(baseEvents.error) || baseEvents.data.length === 0)
+  const stage = await sb.from("events").select("sales_stage").limit(1)
+  check(`${name}: events.sales_stage unreachable`, Boolean(stage.error) || stage.data.length === 0)
+  const cev = await rows(sb, "client_events")
+  check(`${name}: client_events = own event`, cev.length === 1 && cev[0].id === me.event.id && cev[0].client_id === own, `${cev.length}`)
+  check(`${name}: client_events has no sales_stage/addons`, cev.every((e) => !("sales_stage" in e) && !("addons" in e)))
+  check(`${name}: client_events phase is client-facing`, cev.every((e) => ["Planning", "Confirmed", "Event week", "Wrapped"].includes(e.phase)), cev.map((e) => e.phase).join(","))
+  check(`${name}: booked event shows as Confirmed`, cev[0]?.phase === "Confirmed", cev[0]?.phase)
+  check(`${name}: client_events no secret`, !leaks(cev))
+
+  for (const table of ["payments", "messages", "documents"]) {
     const r = await rows(sb, table)
     check(`${name}: ${table} non-empty`, r.length > 0)
     check(`${name}: ${table} only own client`, r.every((x) => x.client_id === own), `${r.length} rows`)
@@ -158,10 +172,12 @@ async function assertClientView(name, sb, me, other, userId) {
   check(`${name}: portal_settings readable`, ps.length === 1)
 
   // Direct filters for the other client's ids return nothing.
-  for (const [table, col] of [["clients", "id"], ["events", "client_id"], ["payments", "client_id"], ["messages", "client_id"], ["documents", "client_id"], ["client_todos", "client_id"]]) {
-    const r = await sb.from(table).select("*").eq(col, theirs)
+  for (const [table, col] of [["client_events", "client_id"], ["payments", "client_id"], ["messages", "client_id"], ["documents", "client_id"], ["client_todos", "client_id"]]) {
+    const r = await sb.from(table).select(col).eq(col, theirs)
     check(`${name}: ${table} filtered to other client empty`, !r.error && r.data.length === 0)
   }
+  const otherClient = await sb.from("clients").select("id").eq("id", theirs)
+  check(`${name}: clients filtered to other client empty`, !otherClient.error && otherClient.data.length === 0)
   const seeded = await sb.from("clients").select("id").neq("id", own)
   check(`${name}: seeded lead clients invisible`, !seeded.error && seeded.data.length === 0)
 
@@ -229,7 +245,7 @@ async function assertAnonSeesNothing() {
   const tables = [
     "profiles", "clients", "client_members", "events", "event_private", "todos", "payments", "payment_settings",
     "messages", "documents", "services", "service_requests", "portal_settings", "update_queue", "audit_log",
-    "client_todos", "client_services",
+    "client_todos", "client_services", "client_events",
   ]
   for (const table of tables) {
     const res = await anon.from(table).select("*").limit(1)

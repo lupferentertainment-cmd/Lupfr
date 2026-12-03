@@ -21,6 +21,11 @@ All notable project changes are recorded here.
   - **Dependency.** `@supabase/ssr`.
   - **Tests.** `tests/unit/portal-auth.test.ts`, `tests/unit/portal-session-proxy.test.ts`, and the manual live browser check `scripts/verify-portal-auth.mjs`. Existing proxy tests now `await proxy()` (it is async for the portal branch).
   - **Dashboard.** Resend SMTP, Magic Link template, redirect URLs, sign-ups off and 15-minute OTP expiry are configured in the portal project (`docs/DEPLOYMENT.md` → "Client portal auth").
+- **Client portal V1, step 3: client pages (2026-12-03).**
+  - **Pages.** `/portal` Overview, Events, To-dos, Documents, Payments and Messages, iPhone-first and matching the prototype (`app/portal/portal.css`, scoped under `.pt`). Desktop sidebar; phone bottom tab bar.
+  - **Interactions.** Tick your own to-dos, post messages (refresh on post and on tab focus), request / switch / remove services. Documents and Payments are read-only until step 5. Multi-client users get a cookie-based switcher.
+  - **Admin-only data stays in the database.** Migration `0004_portal_client_events.sql`: clients lose direct access to `public.events` and read the new `client_events` view, which omits sales stage and deal fields and computes a client-facing phase (Planning / Confirmed / Event week / Wrapped). `clients` is limited to `(id, name)`. Previously (0002) a client could have selected `events.sales_stage` through the API.
+  - **Tests.** `tests/unit/portal-view-model.test.ts`, `tests/components/portal-pages.behavior.test.tsx`, `tests/unit/portal-schema.test.ts` (0004), live checks `scripts/verify-portal-pages.mjs` (must-never-appear checks for deal value, sales stage, status notes, owner, next action, internal to-dos/documents and other clients' data) and an updated `scripts/verify-portal-rls.mjs`.
 
 ### Changed
 

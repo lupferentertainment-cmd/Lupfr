@@ -26,6 +26,7 @@ Reference prototype: `docs/portal/prototype.html` (open in a browser; "Client vi
 - `clients` (id, name, type, created_at)
 - `client_members` (client_id, user_id)
 - `events` (id, client_id, name, start_time, end_time, venue, address, arrival_notes, dress_code, age_policy, ticket_url, day_of_contact, brand: 'SEA//SIDE'|'IN//SIDE'|'OUT//SIDE'|'SKI//SIDE'|'HIGH//RISE'|null, sales_stage: 'qualify'|'discovery'|'scoping'|'booked'|'wrapped', date, time_note, location, guests text, brief, addons text[], steps text[8] of 'todo'|'doing'|'done')
+  - Clients never read `events` directly (migration 0004): they read the `client_events` view, which omits `sales_stage`/`addons` and exposes a client-facing `phase` (Planning / Confirmed / Event week / Wrapped). Sales stage, deal value and every `event_private` field are admin-only.
 - `event_private` (event_id PK, value numeric null, value_note, contact, owner, status, next_action) — admin only
 - `todos` (id, client_id, event_id null, title, client_label null, due date null, owner: 'client'|'lupfr', done bool). Clients see their own to-dos plus LUPFR to-dos that have a `client_label` (shown instead of the internal title); LUPFR to-dos without one stay internal. Never send the internal title to the client
 - `payments` (id, client_id, label, amount, due date null, paid bool, paid_via text null, pay_url text null, stripe_invoice_id null)

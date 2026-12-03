@@ -2,6 +2,9 @@ import type { ReactNode } from "react"
 import { redirect } from "next/navigation"
 import { PortalBrand } from "@/components/portal/portal-brand"
 import { PortalSignOutButton } from "@/components/portal/signout-button"
+import { PortalShell } from "@/components/portal/portal-shell"
+import { getPortalContext } from "@/lib/portal/data"
+import "../portal.css"
 import { getPortalViewer } from "@/lib/portal/viewer"
 import { PORTAL_LOGIN_PATH } from "@/lib/portal/redirect"
 
@@ -31,5 +34,5 @@ export default async function PortalAuthedLayout({ children }: { children: React
     )
   }
 
-  return <>{children}</>
+  return <PortalShell ctx={await getPortalContext()}>{children}</PortalShell>
 }

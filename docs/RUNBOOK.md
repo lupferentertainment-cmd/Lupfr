@@ -53,6 +53,8 @@ The portal uses its own Supabase project (`fdkmdaroowygygbsxues`); see `docs/DEP
 
 `bun scripts/portal-db.mjs status` lists applied and pending files. Every new table must go into the RLS loop in a migration; the unit test fails otherwise. Never put lead PII or bank details in committed seed files.
 
+Migration `0004_portal_client_events.sql` (applied 2026-12-03) removed clients' direct access to `public.events`; they read the `client_events` view. Any new client-facing event column must be added to that view (a new migration) **and** to `EVENT_COLUMNS` in `lib/portal/data.ts`. Never add sales or deal fields to the view. After any portal page change, run `bun scripts/verify-portal-pages.mjs http://localhost:3000` against a dev server.
+
 ## Client portal sign-in problems
 
 - **Every send fails (dev log `[portal] magic-link request not sent { status: 500 }`).** Supabase couldn't build or send the email. Open Supabase → Logs → Auth for the reason: `html/template … non-text context` = the Magic Link template was truncated (re-paste `supabase/templates/magic_link.html`); `535` = wrong SMTP password (Resend key).

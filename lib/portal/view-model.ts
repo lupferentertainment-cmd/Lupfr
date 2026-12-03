@@ -1,0 +1,179 @@
+/**
+ * Pure helpers for the client portal pages (no I/O). Event and due dates are calendar dates
+ * ("YYYY-MM-DD"), interpreted in LUPFR's timezone, so they are never shifted a day by UTC.
+ */
+import {
+  PLANNING_STEPS, type ClientEventRow, type ClientPaymentRow, type ClientServiceRequestRow, type ClientServiceRow,
+  type ClientTodoRow, type DocumentRow, type MessageRow, type PaymentRow, type PortalBrand, type StepStatus,
+} from "@/lib/portal/types"
+
+export const PORTAL_TIMEZONE = "America/Los_Angeles"
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+/** Today's calendar date in LUPFR's timezone. */
+export function todayInPortalTz(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: PORTAL_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(now)
+}
+
+function utcNoon(date: string): number {
+  const [y, m, d] = date.split("-").map(Number)
+  return Date.UTC(y, m - 1, d, 12)
+}
+
+/** Whole days from `today` to `date` (negative = past); null when the date is unknown. */
+export function daysUntil(date: string | null, today: string): number | null {
+  if (!date || !DATE_RE.test(date) || !DATE_RE.test(today)) return null
+  return Math.round((utcNoon(date) - utcNoon(today)) / 86_400_000)
+}
+
+export function formatDate(date: string | null, fallback = "TBD"): string {
+  if (!date || !DATE_RE.test(date)) return fallback
+  return new Date(utcNoon(date)).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+}
+
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: PORTAL_TIMEZONE })
+}
+
+export function money(amount: number | string | null | undefined): string {
+  const n = Number(amount ?? 0)
+  return `$${(Number.isFinite(n) ? n : 0).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+}
+
+/** Only absolute https links are rendered as clickable (no javascript:, data:, http:). */
+export function safeHttpsUrl(value: string | null | undefined): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value.trim())
+    return url.protocol === "https:" ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
+export function appleMapsUrl(address: string): string {
+  return `https://maps.apple.com/?q=${encodeURIComponent(address)}`
+}
+
+/** The event a client lands on: the soonest upcoming, else the most recent past, else undated. */
+export function primaryEvent<T extends Pick<ClientEventRow, "date" | "name">>(events: T[], today: string): T | null {
+  if (!events.length) return null
+  const upcoming = events.filter((e) => e.date && e.date >= today).sort((a, b) => a.date!.localeCompare(b.date!))
+  if (upcoming.length) return upcoming[0]
+  const undated = events.filter((e) => !e.date)
+  if (undated.length) return undated[0]
+  return [...events].sort((a, b) => b.date!.localeCompare(a.date!))[0]
+}
+
+/** Events in display order (dated ascending, undated last). */
+export function sortEvents<T extends Pick<ClientEventRow, "date" | "name">>(events: T[]): T[] {
+  return [...events].sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.name.localeCompare(b.name))
+}
+
+export type StepView = { name: string; status: StepStatus; index: number }
+
+export function planningSteps(steps: StepStatus[] | null | undefined): StepView[] {
+  return PLANNING_STEPS.map((name, index) => {
+    const s = steps?.[index]
+    return { name, index, status: s === "done" || s === "doing" ? s : "todo" }
+  })
+}
+
+export function stepCounts(steps: StepStatus[] | null | undefined) {
+  const v = planningSteps(steps)
+  return { done: v.filter((s) => s.status === "done").length, doing: v.filter((s) => s.status === "doing").length, total: v.length }
+}
+
+export const STEP_STATUS_LABEL: Record<StepStatus, string> = { todo: "Not started", doing: "In progress", done: "Done" }
+
+const byDue = (a: { due: string | null }, b: { due: string | null }) => (a.due ?? "9999").localeCompare(b.due ?? "9999")
+
+export function sortTodos(todos: ClientTodoRow[]): ClientTodoRow[] {
+  return [...todos].sort((a, b) => Number(a.done) - Number(b.done) || byDue(a, b))
+}
+
+export function splitTodos(todos: ClientTodoRow[]) {
+  const sorted = sortTodos(todos)
+  return { mine: sorted.filter((t) => t.owner === "client"), ours: sorted.filter((t) => t.owner !== "client") }
+}
+
+/** The client's next open to-do ("Your next move"). */
+export function nextMove(todos: ClientTodoRow[]): ClientTodoRow | null {
+  return todos.filter((t) => t.owner === "client" && !t.done).sort(byDue)[0] ?? null
+}
+
+export function isOverdue(p: Pick<PaymentRow, "paid" | "due">, today: string): boolean {
+  return !p.paid && !!p.due && p.due < today
+}
+
+export function paymentSummary(payments: ClientPaymentRow[], today: string) {
+  const total = payments.reduce((s, p) => s + Number(p.amount), 0)
+  const paid = payments.filter((p) => p.paid).reduce((s, p) => s + Number(p.amount), 0)
+  const due = payments.filter((p) => !p.paid).sort(byDue)
+  return {
+    total,
+    paid,
+    remaining: total - paid,
+    percent: total ? Math.round((paid / total) * 100) : 0,
+    due,
+    done: payments.filter((p) => p.paid).sort(byDue),
+    nextDue: due[0] ?? null,
+    overdue: due.filter((p) => isOverdue(p, today)).length,
+  }
+}
+
+export function paymentDueLabel(p: Pick<PaymentRow, "paid" | "due">, today: string): string {
+  if (p.paid) return "Paid"
+  if (!p.due) return "Due date TBD"
+  return `${isOverdue(p, today) ? "Overdue · " : "Due "}${formatDate(p.due)}`
+}
+
+export type DocStatusView = { label: string; tone: "ok" | "g" } | null
+
+export function documentStatus(d: Pick<DocumentRow, "category" | "status">): DocStatusView {
+  if (d.category !== "agreement") return null
+  if (d.status === "signed") return { label: "Signed", tone: "ok" }
+  if (d.status === "awaiting_signature") return { label: "Needs your signature", tone: "g" }
+  return { label: "Draft", tone: "g" }
+}
+
+/** Who wrote a message, as a client sees it. Other members' names are not readable (RLS). */
+export function messageAuthor(m: Pick<MessageRow, "author_role" | "author_id">, viewerId: string): string {
+  if (m.author_role === "lupfr") return "LUPFR"
+  return m.author_id === viewerId ? "You" : "Your team"
+}
+
+/** Latest message from LUPFR (Overview "A note from LUPFR"). */
+export function latestFromLupfr(messages: MessageRow[]): MessageRow | null {
+  return [...messages].filter((m) => m.author_role === "lupfr").sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null
+}
+
+export const SERVICE_CATEGORIES = [
+  ["core", "Core production"],
+  ["plan", "Planning & creative"],
+  ["guests", "Guests & audience"],
+  ["logi", "Logistics"],
+] as const
+
+export const TIER_LABEL = { starter: "Starter", elevated: "Elevated", premium: "Premium" } as const
+
+/** Live (not removed) requests for one event, keyed by service id. */
+export function liveRequests(requests: ClientServiceRequestRow[], eventId: string): Record<string, ClientServiceRequestRow> {
+  const out: Record<string, ClientServiceRequestRow> = {}
+  for (const r of requests) if (r.event_id === eventId && r.status !== "removed") out[r.service_id] = r
+  return out
+}
+
+export function requestLabel(r: ClientServiceRequestRow, services: ClientServiceRow[]): string {
+  const name = services.find((s) => s.id === r.service_id)?.name ?? r.service_id
+  return `${name} · ${TIER_LABEL[r.tier]}`
+}
+
+/** Brand accent colors (prototype `BC`); SKI//SIDE uses a two-color slash. */
+export const BRAND_COLORS: Record<PortalBrand, string> = {
+  "SEA//SIDE": "#6FB8C9",
+  "IN//SIDE": "#E8E4DA",
+  "OUT//SIDE": "#8AA878",
+  "SKI//SIDE": "#5B8EE6",
+  "HIGH//RISE": "#E08A4A",
+}

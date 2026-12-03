@@ -209,3 +209,28 @@ export type AuditLogRow = {
   after: Record<string, unknown> | null
   created_at: string
 }
+
+/** Client-facing phase computed in Postgres (`public.client_events.phase`). Never a sales stage. */
+export const CLIENT_PHASES = ["Planning", "Confirmed", "Event week", "Wrapped"] as const
+export type ClientPhase = (typeof CLIENT_PHASES)[number]
+
+/**
+ * Client-safe projection (`public.client_events`, migration 0004). The only way a client reads
+ * events: no sales_stage, no legacy addons, nothing from event_private.
+ */
+export type ClientEventRow = Pick<
+  EventRow,
+  | "id" | "client_id" | "name" | "brand" | "date" | "time_note" | "start_time" | "end_time" | "venue"
+  | "address" | "location" | "guests" | "brief" | "arrival_notes" | "dress_code" | "age_policy"
+  | "ticket_url" | "day_of_contact" | "steps" | "updated_at"
+> & { phase: ClientPhase }
+
+/** Columns a client may select from `public.clients` (migration 0004). */
+export type ClientNameRow = Pick<ClientRow, "id" | "name">
+
+/** Columns the portal pages read from `payments` / `documents` / `service_requests`. */
+export type ClientPaymentRow = Pick<PaymentRow, "id" | "client_id" | "label" | "amount" | "due" | "paid" | "pay_url" | "created_at">
+export type ClientDocumentRow = Pick<
+  DocumentRow, "id" | "client_id" | "event_id" | "category" | "name" | "kind" | "status" | "link" | "created_by_role" | "created_at"
+>
+export type ClientServiceRequestRow = Pick<ServiceRequestRow, "id" | "event_id" | "service_id" | "tier" | "status" | "created_at">
