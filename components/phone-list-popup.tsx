@@ -5,6 +5,7 @@ import { m, AnimatePresence } from "framer-motion"
 import { X } from "lucide-react"
 import { toast } from "sonner"
 import { isValidPhone } from "@/lib/contact-input"
+import { isPortalPathname } from "@/lib/portal/paths"
 import {
     hasPhoneListCookie,
     hasPhoneListPreference,
@@ -31,7 +32,8 @@ export function PhoneListPopup() {
         if (
             window.location.hostname.startsWith("admin.") ||
             window.location.pathname === "/admin" ||
-            window.location.pathname.startsWith("/admin/")
+            window.location.pathname.startsWith("/admin/") ||
+            isPortalPathname(window.location.pathname)
         ) {
             return
         }

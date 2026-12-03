@@ -73,7 +73,7 @@ describe("proxy() — admin host rewrite", () => {
 
   it("rewrites admin.lupfr.com root onto /admin", async () => {
     const { proxy } = await import("@/proxy")
-    proxy(buildRequest("/", "admin.lupfr.com") as never)
+    await proxy(buildRequest("/", "admin.lupfr.com") as never)
     expect(nextMock.NextResponse.rewrite).toHaveBeenCalled()
     const url = nextMock.NextResponse.rewrite.mock.calls[0]?.[0] as { pathname: string }
     expect(url.pathname).toBe("/admin")
@@ -81,7 +81,7 @@ describe("proxy() — admin host rewrite", () => {
 
   it("rewrites admin.localhost /login onto /admin/login", async () => {
     const { proxy } = await import("@/proxy")
-    proxy(buildRequest("/login", "admin.localhost:3000") as never)
+    await proxy(buildRequest("/login", "admin.localhost:3000") as never)
     expect(nextMock.NextResponse.rewrite).toHaveBeenCalled()
     const url = nextMock.NextResponse.rewrite.mock.calls[0]?.[0] as { pathname: string }
     expect(url.pathname).toBe("/admin/login")
@@ -89,20 +89,20 @@ describe("proxy() — admin host rewrite", () => {
 
   it("does not double-prefix paths already under /admin", async () => {
     const { proxy } = await import("@/proxy")
-    proxy(buildRequest("/admin/login", "admin.lupfr.com") as never)
+    await proxy(buildRequest("/admin/login", "admin.lupfr.com") as never)
     expect(nextMock.NextResponse.rewrite).not.toHaveBeenCalled()
     expect(nextMock.NextResponse.next).toHaveBeenCalled()
   })
 
   it("skips rewrite for /_next on admin host", async () => {
     const { proxy } = await import("@/proxy")
-    proxy(buildRequest("/_next/static/chunks/main.js", "admin.lupfr.com") as never)
+    await proxy(buildRequest("/_next/static/chunks/main.js", "admin.lupfr.com") as never)
     expect(nextMock.NextResponse.rewrite).not.toHaveBeenCalled()
   })
 
   it("adds X-Robots-Tag noindex for /admin paths on apex", async () => {
     const { proxy } = await import("@/proxy")
-    const res = proxy(buildRequest("/admin", "lupfr.com") as never) as unknown as {
+    const res = await proxy(buildRequest("/admin", "lupfr.com") as never) as unknown as {
       headers?: Map<string, string>
     }
     const robots =

@@ -142,6 +142,25 @@ Phone numbers are validated with a permissive phone pattern. Emails, when presen
 
 ---
 
+## Client portal auth (`/portal/*`)
+
+Pages and handlers on the primary host. Every response carries `X-Robots-Tag: noindex, nofollow, noarchive` and is uncached (`private, no-store`). Details: `docs/ARCHITECTURE.md` → "Client portal: auth".
+
+**`/portal/login` (server action `requestMagicLinkAction`).** Form field `email`. Invite-only magic link (`shouldCreateUser: false`) to `<origin>/portal/auth/confirm`.
+- Valid email → always "Check your email" (same answer for unknown addresses).
+- Invalid email → "Enter a valid email address."; more than 5 requests / 15 min / IP or 3 / 15 min / email → "Too many sign-in requests…"; portal env missing → "The client portal is unavailable right now."
+
+**`GET /portal/auth/confirm?token_hash=…&type=email|magiclink|invite`.** Renders a "Continue to portal" form. Never verifies the token. Missing/invalid params → redirect to `/portal/login?error=link`.
+
+**`POST /portal/auth/verify`.** Form fields `token_hash`, `type`.
+- `403`: `Origin` missing or not this host (login-CSRF guard)
+- `303 → /portal`: token verified, session cookies set (httpOnly, SameSite=Lax, Secure in production)
+- `303 → /portal/login?error=link`: invalid, expired (15 min) or already used token
+
+**`POST /portal/auth/signout`.** Signs out locally, clears `sb-fdkmdaroowygygbsxues-auth-token*`, `303 → /portal/login`.
+
+---
+
 ## GET /admin/api/export/:resource
 
 **Purpose.** Authenticated CSV download of read-only site content (events, artists, services, brands, partners). Built from generated JSON helpers in `lib/admin-export.ts`. Lead/contacts CSV is a separate route (`GET /admin/api/contacts/export`).

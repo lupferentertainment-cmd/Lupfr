@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { BLOG_PUBLIC_ACCESS_ENABLED, SEASIDE_REDIRECT_URL } from "@/lib/site"
+import { isPortalPath, refreshPortalSession } from "@/lib/portal/session-proxy"
 
 const BLOCKED_PREFIXES = ["/docs", "/_docs"]
 const BLOG_HOSTS = ["blog.localhost", "blog.lupfr.com"]
@@ -145,7 +146,7 @@ function redirectDecommissionedSeaside(request: NextRequest): NextResponse | nul
   return null
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (shouldBlockBlogAccess(request.nextUrl.pathname, request.headers.get("host"))) {
     return notFoundResponse()
   }
@@ -162,6 +163,12 @@ export function proxy(request: NextRequest) {
 
     if (isAdminPath(request.nextUrl.pathname)) {
       return withNoindex(NextResponse.next())
+    }
+
+    // Client portal: refresh the Supabase session cookie + private/noindex headers.
+    // Auth is enforced in app/portal/(authed)/layout.tsx, not here.
+    if (isPortalPath(request.nextUrl.pathname)) {
+      return refreshPortalSession(request)
     }
 
     return NextResponse.next()

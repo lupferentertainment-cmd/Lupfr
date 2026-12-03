@@ -70,7 +70,7 @@ Only booked clients go into the portal. Prospects and the sales pipeline can be 
 - **Internal docs (venue agreements, vendor/talent contracts, quotes) are never uploaded through the portal.** They stay in #LUPFR. The admin-only "Third-party & vendor contracts" section stores links only, which open only for people who already have #LUPFR access.
 
 ## V1 scope (ship first)
-- Auth: magic-link login (Supabase), `/portal` for client members, portal admin inside existing `/admin`. Supabase Auth emails sent through Resend SMTP (RESEND_API_KEY already exists) — the default Supabase mailer is heavily rate-limited.
+- Auth: magic-link login (Supabase), `/portal` for client members, portal admin inside existing `/admin`. Supabase Auth emails sent through Resend SMTP using a dedicated send-only Resend key (not `RESEND_API_KEY`) from `events@lupfr.com` (a real mailbox; also the contact address shown in portal emails and pages) — the default Supabase mailer is heavily rate-limited. Invite-only (sign-ups off), 15-minute one-time links, spent only on a "Continue" POST (owner decisions, 2026-12-03). Built in step 2; see `docs/ARCHITECTURE.md` → "Client portal: auth".
 - Supabase Auth URL config: Site URL `https://lupfr.com`; redirect URLs `https://lupfr.com/**`, Vercel preview URLs, `http://localhost:3000/**`.
 - Pages: everything in the prototype. Seed only booked clients as client accounts (Phi Psi first); prospects stay admin-only.
 - Payments v1: payment instructions (Zelle/Venmo/ACH text from `payment_settings`) plus an optional `pay_url` per installment — a Stripe Payment Link or hosted invoice URL pasted by admin, shown as "Pay by card or bank". Admin marks paid manually.

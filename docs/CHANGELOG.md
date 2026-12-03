@@ -13,6 +13,14 @@ All notable project changes are recorded here.
   - **Code and tests.** `lib/portal/types.ts`, `tests/unit/portal-schema.test.ts`, and a committed services-catalog seed.
   - **Gitignored.** The real-leads seed and `docs/portal/prototype.html` contain third-party PII.
   - No app routes or UI yet.
+- **Client portal V1, step 2: magic-link sign-in and `/portal` guard (2026-12-03).**
+  - **Sign-in.** `/portal/login` sends an invite-only magic link (`shouldCreateUser: false`), with the same answer for unknown emails and per-IP/per-email rate limits. Links expire after 15 minutes and are spent only when the client presses "Continue to portal", so email link scanners can't burn them; the verify POST checks `Origin`. A re-submitted link from an already signed-in browser continues to `/portal` instead of showing "expired". The Magic Link email template lives in `supabase/templates/magic_link.html`.
+  - **Guard.** `app/portal/(authed)/layout.tsx` validates the user with `getUser()` on every request and shows "No portal access yet" to users without a client membership. `proxy.ts` refreshes the session cookie on `/portal/*` only and marks those responses noindex + `private, no-store`. Session cookies are httpOnly; the portal never uses a browser Supabase client.
+  - **Sender + contact.** Portal auth emails come from `events@lupfr.com` (Resend SMTP, dedicated send-only key), and the portal's contact links point there too.
+  - **Chrome.** Portal pages have their own dark shell; cookie banner, phone-list popup, Escape-back and home prefetch are off on `/portal`; `robots.txt` disallows `/portal`.
+  - **Dependency.** `@supabase/ssr`.
+  - **Tests.** `tests/unit/portal-auth.test.ts`, `tests/unit/portal-session-proxy.test.ts`, and the manual live browser check `scripts/verify-portal-auth.mjs`. Existing proxy tests now `await proxy()` (it is async for the portal branch).
+  - **Dashboard.** Resend SMTP, Magic Link template, redirect URLs, sign-ups off and 15-minute OTP expiry are configured in the portal project (`docs/DEPLOYMENT.md` → "Client portal auth").
 
 ### Changed
 

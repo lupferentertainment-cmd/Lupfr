@@ -95,6 +95,15 @@ If missing, add each variable interactively:
 
 Apply migrations **before** pushing code that depends on them.
 
+**Client portal auth (portal project dashboard, one-time).** Required before magic links work outside the local verify script:
+1. **Authentication → URL Configuration.** Site URL `https://lupfr.com`. Redirect URLs: `https://lupfr.com/**`, `http://localhost:3000/**`, and the Vercel preview pattern `https://*-<team-slug>.vercel.app/**`. A redirect URL not on this list is replaced by the Site URL, which breaks the link.
+2. **Authentication → Emails → SMTP Settings** (custom SMTP via Resend): host `smtp.resend.com`, port `465`, username `resend`, password = a **dedicated send-only Resend API key** for `lupfr.com` (not `RESEND_API_KEY`, so either can be revoked alone), sender **`events@lupfr.com`** (a real mailbox, so replies reach LUPFR; `hello@lupfr.com` is not a mailbox), sender name `LUPFR Entertainment`.
+3. **Authentication → Emails → Templates → Magic Link.** Subject `Your LUPFR client portal sign-in link`; body = **`supabase/templates/magic_link.html`** pasted in full (the repo copy is the source of truth; keep it short — a truncated paste fails every send with `html/template … ends in a non-text context`, surfaced only as a 500 "Error sending magic link email"). The link must be `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email` (not `{{ .ConfirmationURL }}`); the contact line points to `events@lupfr.com`. **Invite template (portal step 4):** same sender, same `events@lupfr.com` contact line, link `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite`.
+4. **Authentication → Sign In / Providers.** "Allow new users to sign up" **off** (invite-only). Email provider on; **Email OTP Expiration `900`** seconds (15 minutes).
+5. **Authentication → Rate Limits.** After custom SMTP is on, raise "emails sent per hour" (default is tiny) to e.g. 30.
+
+Verify locally with `bun scripts/verify-portal-auth.mjs http://localhost:3000` (no email sent) and one real magic link to `will@lupfr.com`.
+
 **Preview-first flow (Git).**
 
 1. Commit normally; the pre-commit hook runs `bun run test`.

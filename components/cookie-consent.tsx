@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import { isPortalPathname } from "@/lib/portal/paths"
 import { usePathname } from "next/navigation"
 import {
     acceptCookieConsent,
@@ -27,7 +28,7 @@ function isAdminChromeContext(pathname: string | null): boolean {
     }
     return (
         typeof pathname === "string" &&
-        (pathname === "/admin" || pathname.startsWith("/admin/"))
+        (pathname === "/admin" || pathname.startsWith("/admin/") || isPortalPathname(pathname))
     )
 }
 

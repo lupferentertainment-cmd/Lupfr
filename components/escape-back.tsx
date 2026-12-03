@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
+import { isPortalPathname } from "@/lib/portal/paths"
 import { usePathname, useRouter } from "next/navigation"
 import {
   getEscapeBackHref,
@@ -22,7 +23,7 @@ export function EscapeBack() {
       window.location.hostname.startsWith("admin.") ||
       window.location.hostname === "admin.localhost" ||
       (typeof pathname === "string" &&
-        (pathname === "/admin" || pathname.startsWith("/admin/")))
+        (pathname === "/admin" || pathname.startsWith("/admin/") || isPortalPathname(pathname)))
     ) {
       return
     }

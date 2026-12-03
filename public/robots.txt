@@ -2,6 +2,7 @@
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /portal
 Disallow: /docs
 Disallow: /_docs
 Disallow: /README
@@ -11,6 +12,7 @@ Disallow: /*.md$
 User-agent: GPTBot
 Allow: /
 Disallow: /admin
+Disallow: /portal
 Disallow: /docs
 Disallow: /_docs
 Disallow: /*.md$
@@ -18,6 +20,7 @@ Disallow: /*.md$
 User-agent: OAI-SearchBot
 Allow: /
 Disallow: /admin
+Disallow: /portal
 Disallow: /docs
 Disallow: /_docs
 Disallow: /*.md$
@@ -25,6 +28,7 @@ Disallow: /*.md$
 User-agent: ClaudeBot
 Allow: /
 Disallow: /admin
+Disallow: /portal
 Disallow: /docs
 Disallow: /_docs
 Disallow: /*.md$
@@ -32,6 +36,7 @@ Disallow: /*.md$
 User-agent: Claude-User
 Allow: /
 Disallow: /admin
+Disallow: /portal
 Disallow: /docs
 Disallow: /_docs
 Disallow: /*.md$
@@ -39,6 +44,7 @@ Disallow: /*.md$
 User-agent: PerplexityBot
 Allow: /
 Disallow: /admin
+Disallow: /portal
 Disallow: /docs
 Disallow: /_docs
 Disallow: /*.md$
@@ -46,6 +52,7 @@ Disallow: /*.md$
 User-agent: Google-Extended
 Allow: /
 Disallow: /admin
+Disallow: /portal
 Disallow: /docs
 Disallow: /_docs
 Disallow: /*.md$

@@ -53,6 +53,15 @@ The portal uses its own Supabase project (`fdkmdaroowygygbsxues`); see `docs/DEP
 
 `bun scripts/portal-db.mjs status` lists applied and pending files. Every new table must go into the RLS loop in a migration; the unit test fails otherwise. Never put lead PII or bank details in committed seed files.
 
+## Client portal sign-in problems
+
+- **Every send fails (dev log `[portal] magic-link request not sent { status: 500 }`).** Supabase couldn't build or send the email. Open Supabase → Logs → Auth for the reason: `html/template … non-text context` = the Magic Link template was truncated (re-paste `supabase/templates/magic_link.html`); `535` = wrong SMTP password (Resend key).
+- **"Check your email" but nothing arrives.** The form answers the same way for unknown emails, so first confirm the address is a portal user (Supabase → Authentication → Users). Then check Supabase → Logs → Auth for SMTP errors and Resend → Emails for bounces. Supabase allows one link per email per 60 s; the portal also limits 3 requests / 15 min per email and 5 / 15 min per IP.
+- **Link opens the home page instead of the portal.** The request origin is missing from Authentication → URL Configuration → Redirect URLs, so Supabase fell back to the Site URL. Add it (see `docs/DEPLOYMENT.md` → "Client portal auth").
+- **"That sign-in link has expired or was already used."** Links work once and expire after 15 minutes. Request a new one. If it happens on first click every time, check that the Magic Link template uses `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email`.
+- **"No portal access yet."** The user exists but has no `client_members` row. Add the membership in `/admin` (step 4) or via SQL.
+- **Locked out after a deploy.** Session cookies are scoped to the portal project ref; if `PORTAL_SUPABASE_URL` or the anon key changed, users must sign in again.
+
 ## Common failures
 
 | Symptom | Likely cause | Fix |
