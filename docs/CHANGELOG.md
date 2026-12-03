@@ -41,6 +41,7 @@ All notable project changes are recorded here.
 
 ### Fixed
 
+- **Newsletter welcome email sent from a non-existent mailbox (2026-12-03):** the subscriber-facing welcome in `app/api/newsletter/route.ts` came from `hello@lupfr.com` with no reply-to, and `hello@` is not a real mailbox, so subscriber replies bounced. It now sends from `LUPFR Entertainment <events@lupfr.com>` (`NEWSLETTER_WELCOME_FROM_EMAIL` in `lib/resend.ts`). The contact-form lead and the newsletter internal notification still send from `hello@lupfr.com` (both reply to the visitor); see `docs/API.md`.
 - **Build: Work Sans self-hosted (2026-11-17).** `next build` (Turbopack, Next 16.1.6) failed on Will's Mac with `next/font/google queries have exactly one entry` for Work Sans only (Playfair, Barlow Condensed and Space Mono loaded fine; `next build --webpack` passed, so it is a Turbopack parsing bug on Google's current Work Sans file URLs, not a network problem). `app/layout.tsx` now loads Work Sans with `next/font/local` from `app/fonts/work-sans-latin-wght.woff2` (variable, latin subset, 100–900, SIL OFL licence beside it; source: `@fontsource-variable/work-sans` 5.3.0). Same `--font-work-sans` variable, so no CSS changes. The webpack build stays off: it ships ~233 KB gzip more JS (see the Turbopack switch below).
 
 ### Added

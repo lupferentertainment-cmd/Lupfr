@@ -11,6 +11,12 @@ export const RESEND_TO_EMAIL =
 /** Sender: verified lupfr.com domain. */
 export const RESEND_FROM_EMAIL = "LUPFR Entertainment <hello@lupfr.com>";
 
+/**
+ * Sender for the subscriber-facing newsletter welcome email. Must be a real mailbox: subscribers
+ * reply to it, and hello@lupfr.com is not a mailbox (owner, 2026-12-03).
+ */
+export const NEWSLETTER_WELCOME_FROM_EMAIL = "LUPFR Entertainment <events@lupfr.com>";
+
 function getApiKey(): string | undefined {
   return process.env.RESEND_API_KEY?.trim();
 }

@@ -35,7 +35,7 @@
 
 ## POST /api/newsletter
 
-**Purpose.** Newsletter signup: notify internal inbox and send welcome email to subscriber via Resend.
+**Purpose.** Newsletter signup: notify internal inbox and send welcome email to subscriber via Resend. The welcome email is sent **from `LUPFR Entertainment <events@lupfr.com>`** (`NEWSLETTER_WELCOME_FROM_EMAIL`), a real mailbox, so subscriber replies reach LUPFR; the internal notification uses the site sender below with `replyTo` = the subscriber.
 
 **Request.** `Content-Type: application/json`. Body:
 
@@ -53,7 +53,7 @@
 
 ---
 
-**Internal.** Resend client: `lib/resend.ts` (`getResendClient()`). Contact `to`: `CONTACT_FORM_TO_EMAIL` (`will@lupfr.com`). Newsletter internal notification `to`: `RESEND_TO_EMAIL` (env override optional; default `will@lupfr.com`). Sender: `LUPFR Entertainment <hello@lupfr.com>` (verified domain in Resend).
+**Internal.** Resend client: `lib/resend.ts` (`getResendClient()`). Contact `to`: `CONTACT_FORM_TO_EMAIL` (`will@lupfr.com`). Newsletter internal notification `to`: `RESEND_TO_EMAIL` (env override optional; default `will@lupfr.com`). Sender (`RESEND_FROM_EMAIL`): `LUPFR Entertainment <hello@lupfr.com>` (verified domain in Resend) for the contact-form lead and the newsletter internal notification, both of which set `replyTo` to the visitor. `hello@lupfr.com` is **not** a mailbox, so anything subscriber-facing must not send from it; the newsletter welcome email uses `NEWSLETTER_WELCOME_FROM_EMAIL` (`events@lupfr.com`).
 
 ---
 

@@ -9,6 +9,7 @@ vi.mock("@/lib/resend", () => ({
   getResendClient: getResendClientMock,
   RESEND_TO_EMAIL: "team@example.com",
   RESEND_FROM_EMAIL: "from@example.com",
+  NEWSLETTER_WELCOME_FROM_EMAIL: "welcome@example.com",
 }))
 
 describe("POST /api/newsletter", () => {
@@ -177,6 +178,14 @@ describe("POST /api/newsletter", () => {
 
     expect(res.status).toBe(200)
     expect(sendMock).toHaveBeenCalledTimes(2)
+    // Internal notice keeps the site sender; the subscriber-facing welcome comes from a real mailbox.
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ to: "team@example.com", from: "from@example.com" }))
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ to: "fan@example.com", from: "welcome@example.com" }))
+  })
+
+  it("sends the welcome email from events@lupfr.com (a real mailbox)", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/resend")>("@/lib/resend")
+    expect(actual.NEWSLETTER_WELCOME_FROM_EMAIL).toBe("LUPFR Entertainment <events@lupfr.com>")
   })
 
   it("rate limits repeated requests", async () => {

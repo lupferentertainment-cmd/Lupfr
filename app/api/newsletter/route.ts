@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getResendClient, RESEND_TO_EMAIL, RESEND_FROM_EMAIL } from "@/lib/resend";
+import { getResendClient, RESEND_TO_EMAIL, RESEND_FROM_EMAIL, NEWSLETTER_WELCOME_FROM_EMAIL } from "@/lib/resend";
 import { newsletterSignupEmail, newsletterWelcomeEmail } from "@/lib/email-templates";
 import { isValidEmail, sanitizeEmail } from "@/lib/contact-input";
 import { createRateLimitKey, enforceRateLimit } from "@/lib/rate-limit";
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         html: internalHtml,
       }),
       resend.emails.send({
-        from: RESEND_FROM_EMAIL,
+        from: NEWSLETTER_WELCOME_FROM_EMAIL,
         to: email,
         subject: "You're on the list – LUPFR Entertainment",
         html: welcomeHtml,
