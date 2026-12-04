@@ -60,6 +60,12 @@ function withNoindex(response: NextResponse): NextResponse {
   return response
 }
 
+/** /admin pages carry client PII and deal values: noindex + never cached by browsers or CDNs. */
+function adminPrivate(response: NextResponse): NextResponse {
+  response.headers.set("Cache-Control", "private, no-store")
+  return withNoindex(response)
+}
+
 function isAdminPath(pathname: string): boolean {
   const normalized = pathname.toLowerCase().replace(/\/+$/, "") || "/"
   return normalized === "/admin" || normalized.startsWith("/admin/")
@@ -115,12 +121,12 @@ function rewriteAdminHost(request: NextRequest): NextResponse | null {
   const pathname = request.nextUrl.pathname
   const normalized = pathname.toLowerCase().replace(/\/+$/, "") || "/"
   if (normalized === "/admin" || normalized.startsWith("/admin/")) {
-    return withNoindex(NextResponse.next())
+    return adminPrivate(NextResponse.next())
   }
 
   const url = request.nextUrl.clone()
   url.pathname = pathname === "/" ? "/admin" : `/admin${pathname}`
-  return withNoindex(NextResponse.rewrite(url))
+  return adminPrivate(NextResponse.rewrite(url))
 }
 
 function isSeasideHost(hostHeader: string | null): boolean {
@@ -162,7 +168,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     if (rewritten) return rewritten
 
     if (isAdminPath(request.nextUrl.pathname)) {
-      return withNoindex(NextResponse.next())
+      return adminPrivate(NextResponse.next())
     }
 
     // Client portal: refresh the Supabase session cookie + private/noindex headers.

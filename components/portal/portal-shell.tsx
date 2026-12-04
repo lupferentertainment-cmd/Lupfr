@@ -18,7 +18,7 @@ export function PortalShell({ ctx, children }: { ctx: PortalContext; children: R
           <PortalNav />
           <div className="sfoot">
             <div className="slash gt" aria-hidden="true">{"//"}</div>
-            <div className="who"><span className="lbl">Client</span>{ctx.client.name}</div>
+            <div className="who"><span className="lbl">Signed in as</span>{ctx.email ?? ctx.client.name}</div>
           </div>
         </aside>
         <main>
@@ -28,8 +28,8 @@ export function PortalShell({ ctx, children }: { ctx: PortalContext; children: R
             </span>
             <PortalCrumb clientName={ctx.client.name} />
             {ctx.clients.length > 1 ? <ClientSwitcher clients={ctx.clients} current={ctx.client.id} /> : null}
-            <form method="post" action="/portal/auth/signout">
-              <button type="submit" className="btn sm" data-portal-signout="true">Sign out</button>
+            <form method="post" action="/portal/auth/signout" className="toplinks" style={{ flexDirection: "row" }}>
+              <button type="submit" className="lnk" data-portal-signout="true">Sign out</button>
             </form>
           </div>
           <div className="wrap" id="view">{children}</div>

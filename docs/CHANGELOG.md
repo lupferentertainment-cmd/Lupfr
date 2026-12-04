@@ -26,6 +26,14 @@ All notable project changes are recorded here.
   - **Interactions.** Tick your own to-dos, post messages (refresh on post and on tab focus), request / switch / remove services. Documents and Payments are read-only until step 5. Multi-client users get a cookie-based switcher.
   - **Admin-only data stays in the database.** Migration `0004_portal_client_events.sql`: clients lose direct access to `public.events` and read the new `client_events` view, which omits sales stage and deal fields and computes a client-facing phase (Planning / Confirmed / Event week / Wrapped). `clients` is limited to `(id, name)`. Previously (0002) a client could have selected `events.sales_stage` through the API.
   - **Tests.** `tests/unit/portal-view-model.test.ts`, `tests/components/portal-pages.behavior.test.tsx`, `tests/unit/portal-schema.test.ts` (0004), live checks `scripts/verify-portal-pages.mjs` (must-never-appear checks for deal value, sales stage, status notes, owner, next action, internal to-dos/documents and other clients' data) and an updated `scripts/verify-portal-rls.mjs`.
+- **Client portal V1, step 4: portal admin in `/admin` (2026-12-03).**
+  - **Dashboard moves.** `/admin` (and `admin.lupfr.com`) is now the portal Dashboard: KPIs (prospective budgets vs booked revenue kept separate), brand filter, 5-stage pipeline, Needs attention. Website stats moved to `/admin/website`.
+  - **Pages.** Events, To-dos, Payments, Inbox, Clients (+ new client, members/invites) and per-client Events / To-dos / Documents / Payments / Messages tabs, Settings (show prices). Server actions re-check the admin session, validate input and write `audit_log` rows.
+  - **Documents (links).** Agreement / shared / internal links with agreement status; internal links never reach clients. Uploads stay in step 5.
+  - **Invites.** Add member sends the Supabase Invite email (`supabase/templates/invite.html`) or, for existing users, membership + a sign-in link.
+  - **Admin 2FA.** TOTP required once `ADMIN_TOTP_SECRET` is set (`lib/admin-totp.ts`, setup via `scripts/admin-totp-setup.mjs`). `/admin` responses are `private, no-store`.
+  - **Client tweaks.** Compact Overview hero (inline "N days to go"; tracker on the first iPhone screen), Sign out as a small text link, "Signed in as" in the sidebar.
+  - **Tests.** `tests/unit/portal-admin.test.ts`, `tests/components/portal-admin.behavior.test.tsx`, 2FA cases in `admin-login-route.test.ts`, `verify-admin.mjs` (2FA + `/admin/website`), live check `scripts/verify-portal-admin.mjs`.
 
 ### Changed
 

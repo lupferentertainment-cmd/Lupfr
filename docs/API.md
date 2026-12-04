@@ -119,12 +119,13 @@ Phone numbers are validated with a permissive phone pattern. Emails, when presen
 |-------|----------|-------------|
 | username | Yes | Operator username (default env `ADMIN_USERNAME` = `will@lupfr.com`) |
 | password | Yes | Shared `ADMIN_PASSWORD` (env only; never commit) |
+| code | When `ADMIN_TOTP_SECRET` is set | 6-digit authenticator code (RFC 6238, ±30 s). A used code can't be reused. |
 
 **Responses.**
 
 - `200`: `{ "success": true }` + `Set-Cookie: lupfr_admin_session=…` (HttpOnly, SameSite=Lax, `Path=/admin` on apex / `Path=/` on `admin.*` hosts, Secure on Vercel/prod, Max-Age 12h)
 - `400`: Invalid JSON → `{ "error": "Invalid credentials." }`
-- `401`: Wrong username/password → `{ "error": "Invalid credentials." }` (generic; no enumeration)
+- `401`: Wrong username/password, or missing/wrong/replayed `code` → `{ "error": "Invalid credentials." }` (generic; no enumeration; a malformed `ADMIN_TOTP_SECRET` fails closed)
 - `429`: More than 5 attempts / 15 minutes / IP → rate-limit error body
 - `503`: Missing `ADMIN_PASSWORD` or `ADMIN_SESSION_SECRET` (fail-closed) → `{ "error": "Admin portal is unavailable." }`
 
@@ -224,3 +225,17 @@ Next.js server actions, callable only with a portal session cookie. Each validat
 **Auth.** Requires valid `lupfr_admin_session` cookie.
 
 **Responses.** `200` `{ configured, events, byName, error? }`; `401` / `503` as other admin APIs.
+
+## Portal admin server actions (`/admin`, step 4)
+
+Not public HTTP APIs: Next.js server actions in `app/admin/(authed)/(portal)/actions.ts`, called by the `/admin` portal pages. Each one re-checks the admin session first (a replay without a valid `lupfr_admin_session` changes nothing), validates `FormData`, writes through the portal service-role client and records an `audit_log` row. They return `{ ok: true, message?, redirectTo? }` or `{ ok: false, error }`.
+
+| Area | Actions |
+|------|---------|
+| Clients + members | `createClientAction`, `updateClientAction`, `addMemberAction` (invite / link + email; 20/hour), `removeMemberAction` |
+| Events | `createEventAction` (+ `event_private`), `updateEventAction`, `deleteEventAction` (`confirm` must be `DELETE`), `cycleStepAction`, `setRequestStatusAction` |
+| To-dos | `addTodoAction` (owner, optional `client_label`), `toggleTodoAdminAction`, `deleteTodoAction` |
+| Payments | `addPaymentAction`, `togglePaidAction`, `deletePaymentAction` |
+| Messages | `postAdminMessageAction` (`author_role='lupfr'`, null `author_id`) |
+| Documents | `addDocumentLinkAction` (https only; category agreement/shared/internal), `setDocumentStatusAction` (agreements), `deleteDocumentAction` |
+| Settings | `setShowPricesAction` |

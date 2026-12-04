@@ -13,7 +13,7 @@ Reference prototype: `docs/portal/prototype.html` (open in a browser; "Client vi
 ## Security (non-negotiable)
 - RLS on every table. Clients read only their own client's rows. Admin-only data lives in admin-only tables with no client policy.
 - All admin reads/writes go through server code after an admin session check.
-- Harden `/admin`: rate-limit login, long password; add TOTP 2FA if feasible.
+- Harden `/admin`: rate-limit login, long password; TOTP 2FA (done in step 4: required once `ADMIN_TOTP_SECRET` is set).
 - Never store bank account/routing numbers in code. Payment instructions live in the database, shown only to signed-in clients.
 - Before go-live: test with a second client login that no other client's data or any admin-only field is reachable (UI, API, network tab).
 

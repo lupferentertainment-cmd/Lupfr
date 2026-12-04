@@ -111,4 +111,9 @@ describe("proxy() — admin host rewrite", () => {
         ?.headers?.["X-Robots-Tag"]
     expect(robots).toMatch(/noindex/i)
   })
+
+  it("marks /admin responses private, no-store (client PII + deal values)", () => {
+    expect(proxySource).toMatch(/function adminPrivate[\s\S]*"Cache-Control", "private, no-store"/)
+    expect(proxySource.match(/adminPrivate\(NextResponse\./g)?.length).toBe(3)
+  })
 })

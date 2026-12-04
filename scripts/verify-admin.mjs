@@ -1,13 +1,15 @@
 /**
  * Playwright edge-case gate for the operator admin portal.
  * Starts the built server with test-only ADMIN_* secrets, then asserts:
- * login gate, failed login, successful dashboard smoke, export 401/200.
+ * login gate, failed login, 2FA (test TOTP secret), successful portal-dashboard + website-stats smoke,
+ * export 401/200.
  *
  * Run: bun scripts/verify-admin.mjs
  * Wired into `bun run test` / `bun run ci` browser checks (skipped on Vercel
  * via LUPFR_SKIP_BROWSER_CHECK=1, same as other Playwright gates).
  */
 import { spawn } from "node:child_process"
+import { createHmac } from "node:crypto"
 import process from "node:process"
 import { chromium } from "playwright"
 
@@ -22,6 +24,23 @@ const NAV_TIMEOUT_MS = 30000
 const TEST_USERNAME = "will@lupfr.com"
 const TEST_PASSWORD = "lupfr-admin-test-password-ci-only"
 const TEST_SESSION_SECRET = "lupfr-admin-test-session-secret-32b-min!!"
+/** Test-only TOTP secret (overrides any real ADMIN_TOTP_SECRET in .env.local for this server). */
+const TEST_TOTP_SECRET = "KRSXG5CUN5XGC3DBMRWWS3RAMFSG22LO"
+
+function totpNow(secret) {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+  let bits = 0, value = 0
+  const key = []
+  for (const ch of secret) {
+    value = (value << 5) | A.indexOf(ch); bits += 5
+    if (bits >= 8) { key.push((value >>> (bits - 8)) & 255); bits -= 8 }
+  }
+  const msg = Buffer.alloc(8)
+  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
+  const h = createHmac("sha1", Buffer.from(key)).update(msg).digest()
+  const o = h[h.length - 1] & 15
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0")
+}
 
 const _sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -33,6 +52,7 @@ function _spawn_server() {
       ADMIN_USERNAME: TEST_USERNAME,
       ADMIN_PASSWORD: TEST_PASSWORD,
       ADMIN_SESSION_SECRET: TEST_SESSION_SECRET,
+      ADMIN_TOTP_SECRET: TEST_TOTP_SECRET,
     },
   })
 }
@@ -97,6 +117,7 @@ async function main() {
 
     // Failed login stays on login with alert.
     await page.locator('input[name="password"]').fill("wrong-password-not-real")
+    await page.locator('input[name="code"]').fill(totpNow(TEST_TOTP_SECRET))
     await page.getByRole("button", { name: /Sign in/i }).click()
     try {
       await page.getByRole("alert").waitFor({ state: "visible", timeout: 10000 })
@@ -114,20 +135,35 @@ async function main() {
     }
 
     // Successful login → dashboard smoke
+    // Right password + wrong 2FA code → still rejected.
     await page.locator('input[name="password"]').fill(TEST_PASSWORD)
+    await page.locator('input[name="code"]').fill("000000" === totpNow(TEST_TOTP_SECRET) ? "111111" : "000000")
+    await page.getByRole("button", { name: /Sign in/i }).click()
+    await page.getByRole("alert").waitFor({ state: "visible", timeout: 10000 }).catch(() => {})
+    if (!page.url().includes("/admin/login")) failures.push("wrong 2FA code left the login page")
+
+    await page.locator('input[name="password"]').fill(TEST_PASSWORD)
+    await page.locator('input[name="code"]').fill(totpNow(TEST_TOTP_SECRET))
     await page.getByRole("button", { name: /Sign in/i }).click()
     try {
       await page.waitForURL(/\/admin\/?$/, { timeout: NAV_TIMEOUT_MS })
     } catch {
       failures.push(`login did not reach /admin (url=${page.url()})`)
     }
+    // /admin is now the client portal Dashboard (or its "not configured" card without PORTAL_* env).
+    try {
+      await page.locator("[data-admin-portal]").waitFor({ state: "visible", timeout: 15000 })
+    } catch {
+      failures.push("/admin did not render the portal admin shell")
+    }
+    await page.goto(`${BASE}/admin/website`, { waitUntil: "domcontentloaded" })
     try {
       await page.getByRole("heading", { name: /Website traffic/i }).waitFor({
         state: "visible",
         timeout: 15000,
       })
     } catch {
-      failures.push("dashboard missing Website traffic heading")
+      failures.push("/admin/website missing Website traffic heading")
     }
     if ((await page.getByRole("link", { name: /Open Vercel Analytics/i }).count()) === 0) {
       failures.push("dashboard missing Vercel Analytics CTA")
@@ -149,7 +185,7 @@ async function main() {
       for (const f of failures) console.error(`  - ${f}`)
       throw new Error(`verify-admin failed (${failures.length} check(s))`)
     }
-    console.log("verify-admin: OK  login gate + dashboard + export auth")
+    console.log("verify-admin: OK  login gate + 2FA + portal dashboard + website stats + export auth")
   } finally {
     if (browser) await browser.close().catch(() => {})
     if (server.pid) {

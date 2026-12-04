@@ -78,6 +78,12 @@ Migration `0004_portal_client_events.sql` (applied 2026-12-03) removed clients' 
 | Contact or newsletter APIs return configuration errors | Missing Resend environment variables | Configure `RESEND_API_KEY` and required deployment secrets |
 | Phone list API returns webhook configuration errors | Missing Google Sheets webhook URL | Configure `GOOGLE_SHEETS_WEBHOOK_URL` and optional secret variables |
 
+## Portal admin
+
+- **Invite a client.** `/admin/clients/<id>` → Members → Add member. A new email gets the Invite email; someone who already has a portal login gets the membership plus a sign-in link. "Couldn't send the invite" usually means the Supabase email rate limit or SMTP; see Supabase → Logs → Auth. Removing a member only removes the membership (the login stays, with "No portal access yet").
+- **Admin 2FA lost device.** Run `bun scripts/admin-totp-setup.mjs` again in your own terminal (replaces the secret in `.env.local`), then `bun scripts/admin-totp-setup.mjs --vercel` and redeploy. To switch 2FA off in an emergency, delete `ADMIN_TOTP_SECRET` in Vercel and redeploy.
+- **Audit.** Every portal admin write adds an `audit_log` row (actor, table, row, before/after). It is insert-only.
+
 ## Credential rotation
 
 Rotate Resend and Google Sheets webhook credentials in the deployment provider secret store. Do not commit secret values; only document environment variable names in repo docs.

@@ -3,7 +3,10 @@
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 
-export function AdminLogoutButton() {
+const DEFAULT_CLASS =
+  "rounded-sm border border-zinc-700 px-3 py-1.5 text-xs uppercase tracking-wider text-zinc-300 hover:border-zinc-500 disabled:opacity-60"
+
+export function AdminLogoutButton({ className = DEFAULT_CLASS, label = "Log out" }: { className?: string; label?: string }) {
   const router = useRouter()
   const [pending, setPending] = useState(false)
 
@@ -23,9 +26,10 @@ export function AdminLogoutButton() {
       type="button"
       onClick={onLogout}
       disabled={pending}
-      className="rounded-sm border border-zinc-700 px-3 py-1.5 text-xs uppercase tracking-wider text-zinc-300 hover:border-zinc-500 disabled:opacity-60"
+      className={className}
+      data-admin-signout
     >
-      {pending ? "…" : "Log out"}
+      {pending ? "…" : label}
     </button>
   )
 }

@@ -43,6 +43,7 @@ const tag = `pages-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`
 const SECRET = `ADMINONLY${randomBytes(4).toString("hex")}` // marker inside every admin-only value
 const B_MARK = `BONLY${randomBytes(4).toString("hex")}` // marker inside every client-B value
 const DEAL_VALUE = 98765.43
+const INTERNAL_HOST = `internal-${randomBytes(3).toString("hex")}.example.com` // host of every internal document link
 const created = { users: [], clients: [] }
 let passed = 0
 const failures = []
@@ -62,6 +63,7 @@ const NEVER = [
   ["wrapped", "sales stage (raw)"], ["sales_stage", "column name"], ["event_private", "table name"],
   ["next_action", "column name"], ["value_note", "column name"],
   [B_MARK, "client B data"],
+  [INTERNAL_HOST, "internal document link"],
 ]
 
 async function makeClient(label, { marker, nice }) {
@@ -102,7 +104,8 @@ async function makeClient(label, { marker, nice }) {
     { client_id: c.id, event_id: ev.id, category: "agreement", name: "Event agreement", kind: "Agreement", status: "awaiting_signature" },
     { client_id: c.id, event_id: ev.id, category: "shared", name: "Run of show (draft)", kind: "Plan", link: "https://example.com/run-of-show" },
     { client_id: c.id, event_id: ev.id, category: "shared", name: "Unsafe link doc", kind: "Link", link: "javascript:alert(1)" },
-    { client_id: c.id, event_id: ev.id, category: "internal", name: `${SECRET} venue contract`, kind: "Contract", link: `https://example.com/${SECRET}` },
+    { client_id: c.id, event_id: ev.id, category: "internal", name: `${SECRET} venue contract`, kind: "Contract", link: `https://${INTERNAL_HOST}/${SECRET}` },
+    { client_id: c.id, event_id: ev.id, category: "internal", name: "Talent agreement", kind: "Link", link: `https://${INTERNAL_HOST}/talent` },
   ], { defaultToNull: false }), "documents")
   must(await admin.from("messages").insert([
     { client_id: c.id, author_role: "lupfr", text: `${marker ? `${marker} ` : ""}Venue is locked in — walkthrough options coming this week.` },
@@ -179,7 +182,12 @@ try {
     const phase = (await page.locator("[data-portal-phase]").first().innerText()).trim()
     check("overview: phase pill client-facing", ["PLANNING", "CONFIRMED", "EVENT WEEK", "WRAPPED"].includes(phase.toUpperCase()), phase)
     check("overview: booked event shows Confirmed", phase.toUpperCase() === "CONFIRMED", phase)
-    check("overview: countdown 45 days", (await page.locator(".count b").innerText()).trim() === "45")
+    const daysText = (await page.locator("[data-portal-days]").innerText()).trim()
+    const todayPT = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date())
+    const expectDays = Math.round((Date.parse(`${day(45)}T12:00:00Z`) - Date.parse(`${todayPT}T12:00:00Z`)) / 86_400_000)
+    check("overview: days to go inline (Pacific-time count)", new RegExp(`^${expectDays}\\s+days to go$`, "i").test(daysText), JSON.stringify(daysText))
+    check("overview: no big countdown block", (await page.locator(".count").count()) === 0)
+    check("sign out is a small text link", (await page.locator('[data-portal-signout].lnk').count()) === 1 && (await page.locator('[data-portal-signout].btn').count()) === 0)
     check("overview: next move = client to-do", (await page.locator("[data-portal-next]").innerText()).includes("Send final guest list"))
     check("overview: LUPFR note shown", g.text.includes("Venue is locked in"))
     check("overview: tracker 8 steps", (await page.locator("[data-portal-tracker] li").count()) === 8)
@@ -279,6 +287,10 @@ try {
         if (key === "events") {
           const tabs = await p.locator("[data-portal-event-tabs]").boundingBox()
           check(`events @${width}px: event tabs in page flow (not fixed)`, !!tabs && tabs.y < 400, JSON.stringify(tabs))
+        }
+        if (key === "overview") {
+          const track = await p.locator("[data-portal-tracker]").boundingBox()
+          check(`overview @${width}px: planning tracker starts on the first screen`, !!track && track.y < 760, JSON.stringify(track))
         }
         if (SHOTS && width === 390) {
           await p.screenshot({ path: `${SHOTS}/${key}-390.png` })

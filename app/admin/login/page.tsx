@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation"
 import { isAdminConfigured, requireAdminSession } from "@/lib/admin-auth"
 import { AdminLoginForm } from "@/components/admin/login-form"
+import { isAdminTotpRequired } from "@/lib/admin-totp"
 
 export default async function AdminLoginPage() {
   if (!isAdminConfigured()) {
@@ -29,9 +30,9 @@ export default async function AdminLoginPage() {
         Sign in
       </h1>
       <p className="mt-2 text-sm text-zinc-400">
-        Password-protected portal for traffic analytics and ops links.
+        Client portal admin, website traffic and ops links.
       </p>
-      <AdminLoginForm />
+      <AdminLoginForm totpRequired={isAdminTotpRequired()} />
     </main>
   )
 }

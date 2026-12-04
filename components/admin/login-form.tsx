@@ -3,10 +3,11 @@
 import { FormEvent, useState } from "react"
 import { useRouter } from "next/navigation"
 
-export function AdminLoginForm() {
+export function AdminLoginForm({ totpRequired = false }: { totpRequired?: boolean }) {
   const router = useRouter()
   const [username, setUsername] = useState("will@lupfr.com")
   const [password, setPassword] = useState("")
+  const [code, setCode] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -18,7 +19,7 @@ export function AdminLoginForm() {
       const res = await fetch("/admin/api/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify(totpRequired ? { username, password, code } : { username, password }),
       })
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null
@@ -60,6 +61,23 @@ export function AdminLoginForm() {
           className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 outline-none focus:border-amber-500/60"
         />
       </label>
+      {totpRequired ? (
+        <label className="block text-sm">
+          <span className="text-zinc-400">Authenticator code</span>
+          <input
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9 ]{6,7}"
+            maxLength={7}
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className="mt-1 w-full rounded-sm border border-zinc-700 bg-zinc-950 px-3 py-2 text-base tracking-[0.3em] text-zinc-100 outline-none focus:border-amber-500/60"
+          />
+        </label>
+      ) : null}
       {error ? (
         <p className="text-sm text-red-400" role="alert">
           {error}

@@ -47,6 +47,8 @@ How it works: `main` is the Vercel **Production Branch** (unchanged). Vercel aut
 - **Required for admin portal:** `ADMIN_PASSWORD` – shared operator password (env only; never commit). Without it (or without `ADMIN_SESSION_SECRET`), `/admin` fail-closes (login API **503**).
 - **Required for admin portal:** `ADMIN_SESSION_SECRET` – ≥32 UTF-8 bytes of random secret used to HMAC-sign `lupfr_admin_session`. Shorter values fail-closed (login **503**), same as missing.
 - **Optional:** `ADMIN_USERNAME` – defaults to `will@lupfr.com` when unset.
+- **Recommended (admin 2FA):** `ADMIN_TOTP_SECRET` – base32 TOTP secret (≥16 bytes). Once set, `/admin` login also needs the 6-digit authenticator code; a malformed value fails closed. Create it with `bun scripts/admin-totp-setup.mjs` **in your own terminal** (it shows the setup key; never paste it into chat or an AI tool), then `bun scripts/admin-totp-setup.mjs --vercel` copies it to Production + Preview without printing it. Redeploy afterwards.
+- **Local only, never on Vercel:** `PORTAL_INVITE_DRY_RUN=1` – portal admin "Add member" creates the user without sending an email (used by `scripts/verify-portal-admin.mjs`). Ignored on Vercel and in production builds.
 - **Optional:** `ADMIN_CONTACTS_SHEET_URL` – browser URL for the Google Sheet that stores phone-list / contacts (source of record). Shown as CTA + iframe embed on `/admin`. Distinct from `GOOGLE_SHEETS_WEBHOOK_URL` (Apps Script `/exec` webhook — not a spreadsheet link).
 - **Optional (in-admin Vercel traffic):** `LUPFR_VERCEL_API_TOKEN` – Vercel access token that can query Web Analytics for the Lupfr project. Pair with `LUPFR_VERCEL_PROJECT_ID` and `LUPFR_VERCEL_TEAM_ID`. **Do not** name these `VERCEL_PROJECT_ID` / `VERCEL_ORG_ID` — those collide with the Vercel CLI.
 - **Optional (contacts + telemetry store):** `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` – server-only. Enables phone-list dual-write, `POST /api/telemetry`, and admin contacts/telemetry panels. Create project + tables (`contacts`, `telemetry_events`) once; RLS enabled with no public policies (service role only).
@@ -102,7 +104,9 @@ Apply migrations **before** pushing code that depends on them.
 4. **Authentication → Sign In / Providers.** "Allow new users to sign up" **off** (invite-only). Email provider on; **Email OTP Expiration `900`** seconds (15 minutes).
 5. **Authentication → Rate Limits.** After custom SMTP is on, raise "emails sent per hour" (default is tiny) to e.g. 30.
 
-Verify locally with `bun scripts/verify-portal-auth.mjs http://localhost:3000` (no email sent) and one real magic link to `will@lupfr.com`.
+6. **Authentication → Emails → Templates → Invite user** (step 4). Subject `You're invited to the LUPFR client portal`; body = **`supabase/templates/invite.html`** pasted in full. The link must be `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite` (not `{{ .ConfirmationURL }}`), so invites go through the same two-step `/portal/auth/confirm`.
+
+Verify locally with `bun scripts/verify-portal-auth.mjs http://localhost:3000` (no email sent) and one real magic link to `will@lupfr.com`; verify invites with one real "Add member" to a `will+…@lupfr.com` address.
 
 **Preview-first flow (Git).**
 

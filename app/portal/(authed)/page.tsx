@@ -45,30 +45,23 @@ export default async function PortalOverviewPage() {
 
   return (
     <>
-      <section className="hero" style={brandVars(event.brand)} data-portal-event={event.id}>
-        <div>
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <BrandMark brand={event.brand} size="26px" />
-            <span className="pill" data-portal-phase>{event.phase}</span>
-          </div>
-          <h1>{event.name}.</h1>
-          <div className="meta">
-            <span>{formatDate(event.date)}{time ? ` · ${time}` : ""}</span>
-            <span>{"//"}</span>
-            <span>{event.venue || event.location || "Venue TBD"}</span>
-            <span>{"//"}</span>
-            <span>{event.guests || "—"} guests</span>
-          </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 22 }}>
-            <Link className="btn pri" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href="/portal/events">
-              View event details →
-            </Link>
-            {ticket ? <CopyLinkButton url={ticket} /> : null}
-          </div>
+      <section className="hero compact" style={brandVars(event.brand)} data-portal-event={event.id}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <BrandMark brand={event.brand} size="22px" />
+          <span className="pill" data-portal-phase>{event.phase}</span>
         </div>
-        <div className="count">
-          <b>{days == null ? "—" : Math.abs(days)}</b>
-          <span className="lbl">{days == null ? "Date TBD" : days < 0 ? "Days since" : "Days to go"}</span>
+        <h1>{event.name}.</h1>
+        <div className="meta">
+          <span>{formatDate(event.date)}{time ? ` · ${time}` : ""}</span>
+          <span className="days" data-portal-days>
+            {days == null ? "Date TBD" : days === 0 ? "Today" : <><b>{Math.abs(days)}</b>{" "}{days < 0 ? (Math.abs(days) === 1 ? "day ago" : "days ago") : (days === 1 ? "day to go" : "days to go")}</>}
+          </span>
+          <span>{event.venue || event.location || "Venue TBD"}</span>
+          {event.guests ? <span>{event.guests} guests</span> : null}
+        </div>
+        <div className="hacts">
+          <Link className="btn pri" href="/portal/events">Event details →</Link>
+          {ticket ? <CopyLinkButton url={ticket} label="Share tickets" /> : null}
         </div>
       </section>
 

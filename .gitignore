@@ -34,4 +34,6 @@ tmp/
 
 # Client portal: prototype + real-leads seed contain third-party PII (never commit)
 docs/portal/prototype.html
+# Local review screenshots of portal pages (never commit)
+docs/portal/shots/
 supabase/seed/*.local.sql
