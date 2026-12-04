@@ -14,6 +14,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { MobileStickyCta } from "@/components/mobile-sticky-cta"
 
+const nav = vi.hoisted(() => ({ pathname: "/" as string | null }))
+vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }))
+
 // Reuses the same #contact node across calls within a test — creating a
 // fresh one each time would leave stale duplicates in the DOM (document.
 // getElementById returns the first match in document order), which would
@@ -117,5 +120,22 @@ describe("MobileStickyCta", () => {
     // cleanup's `if (frame) cancelAnimationFrame(frame)` branch.
     fireEvent.scroll(window)
     expect(() => unmount()).not.toThrow()
+  })
+})
+
+describe("MobileStickyCta — not on admin or the client portal", () => {
+  afterEach(() => { nav.pathname = "/" })
+  it.each(["/admin", "/admin/clients", "/portal", "/portal/login", "/portal/events"])("hidden on %s (own bottom tab bar)", (path) => {
+    nav.pathname = path
+    render(<MobileStickyCta />)
+    expect(screen.queryByRole("link", { name: /Plan Your Event/i })).toBeNull()
+  })
+  it("still shown on marketing pages like /portalx or /services", () => {
+    for (const path of ["/services", "/portalx"]) {
+      nav.pathname = path
+      const { unmount } = render(<MobileStickyCta />)
+      expect(screen.getByRole("link", { name: /Plan Your Event/i })).toBeInTheDocument()
+      unmount()
+    }
   })
 })

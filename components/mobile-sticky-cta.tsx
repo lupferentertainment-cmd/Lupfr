@@ -1,8 +1,16 @@
 "use client"
 
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
+import { isPortalPathname } from "@/lib/portal/paths"
 import { CONTACT_PAGE_PATH } from "@/lib/site"
+
+/** Not on the operator admin or the client portal: both have their own fixed bottom tab bar. */
+function isAppChrome(pathname: string | null): boolean {
+  if (typeof window !== "undefined" && window.location.hostname.startsWith("admin.")) return true
+  return typeof pathname === "string" && (pathname === "/admin" || pathname.startsWith("/admin/") || isPortalPathname(pathname))
+}
 
 /**
  * 2026-10-04 addition, round 11 (owner: "Across website on mobile - the
@@ -28,6 +36,7 @@ import { CONTACT_PAGE_PATH } from "@/lib/site"
  * check sidesteps ever holding a stale/disconnected observed reference.
  */
 export function MobileStickyCta() {
+  const pathname = usePathname()
   const [mounted, setMounted] = useState(false)
   const [contactInView, setContactInView] = useState(false)
 
@@ -64,7 +73,7 @@ export function MobileStickyCta() {
     }
   }, [])
 
-  if (!mounted || contactInView) return null
+  if (!mounted || contactInView || isAppChrome(pathname)) return null
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-[90] border-t border-white/10 bg-[#070605]/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur lg:hidden">
