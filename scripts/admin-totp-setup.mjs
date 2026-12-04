@@ -74,8 +74,8 @@ async function pushToVercel() {
     process.exit(1)
   }
   for (const target of ["production", "preview"]) {
-    spawnSync("bunx", ["vercel", "env", "rm", KEY, target, "--yes"], { stdio: ["ignore", "ignore", "ignore"] })
-    const r = spawnSync("bunx", ["vercel", "env", "add", KEY, target], { input: secret, stdio: ["pipe", "inherit", "inherit"] })
+    // Vercel CLI ≥ 68: the environment must be passed with --environment (a bare positional is not applied to Preview).
+    const r = spawnSync("bunx", ["vercel", "env", "add", KEY, "--environment", target, "--sensitive", "--force", "--yes"], { input: secret, stdio: ["pipe", "ignore", "inherit"] })
     if (r.status !== 0) {
       console.error(`Vercel ${target}: failed (is the folder linked? see docs/DEPLOYMENT.md → "Link local folder ↔ Vercel project").`)
       process.exit(1)

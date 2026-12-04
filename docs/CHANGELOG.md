@@ -33,6 +33,7 @@ All notable project changes are recorded here.
   - **Invites.** Add member sends the Supabase Invite email (`supabase/templates/invite.html`) or, for existing users, membership + a sign-in link.
   - **Admin 2FA.** TOTP required once `ADMIN_TOTP_SECRET` is set (`lib/admin-totp.ts`, setup via `scripts/admin-totp-setup.mjs`). `/admin` responses are `private, no-store`.
   - **Client tweaks.** Compact Overview hero (inline "N days to go"; tracker on the first iPhone screen), Sign out as a small text link, "Signed in as" in the sidebar.
+  - **Fix.** `admin-totp-setup.mjs --vercel` passes `--environment` (Vercel CLI 68 ignored the positional Preview target).
   - **Tests.** `tests/unit/portal-admin.test.ts`, `tests/components/portal-admin.behavior.test.tsx`, 2FA cases in `admin-login-route.test.ts`, `verify-admin.mjs` (2FA + `/admin/website`), live check `scripts/verify-portal-admin.mjs`.
 
 ### Changed

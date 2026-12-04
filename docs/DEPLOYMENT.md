@@ -86,6 +86,9 @@ If missing, add each variable interactively:
 14. `vercel env add NEXT_PUBLIC_PORTAL_SUPABASE_URL preview` (and production)
 15. `vercel env add NEXT_PUBLIC_PORTAL_SUPABASE_ANON_KEY preview` (and production)
 16. `vercel env add PORTAL_SUPABASE_SERVICE_ROLE_KEY preview` (and production)
+17. `bun scripts/admin-totp-setup.mjs --vercel` (copies `ADMIN_TOTP_SECRET` from `.env.local` to production + preview)
+
+Vercel CLI ≥ 68 needs `--environment <production|preview>` (a bare positional environment is not applied to Preview). Pipe the value on stdin (`… | vercel env add NAME --environment preview --force --yes`) so it never lands in shell history. Store server secrets as **Secret** (`--sensitive`); the two `NEXT_PUBLIC_PORTAL_*` values ship in the browser bundle and Vercel rejects them as Secret, so they are **Config** (`--no-sensitive`). Never add `PORTAL_SUPABASE_DB_URL` or `PORTAL_INVITE_DRY_RUN` to Vercel.
 
 **Supabase one-time setup (if creating a new project).** Dashboard → New project → run SQL for `contacts` + `telemetry_events` (see `lib/supabase-server.ts` / ops notes in CHANGELOG). Copy Project URL + `service_role` key into Vercel Preview + Production. Historical Sheet rows are not auto-imported — paste `ADMIN_CONTACTS_SHEET_URL` for legacy viewing.
 
