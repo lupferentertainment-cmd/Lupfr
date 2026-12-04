@@ -41,6 +41,11 @@ interface Tile {
  * `PLATFORM_PROGRAMS`). "Full event design & execution" is a slim strip below the tiles with a low-key
  * "Plan Your Full Event" text link. At <=900px the tiles stack one per row.
  */
+/** Per-platform focal points (owner feedback 2026-12-03: the VIP tile cropped off her face). */
+const PLATFORM_IMAGE_POSITIONS: Record<string, string> = {
+  "LUPFR VIP": "50% 12%",
+}
+
 export function ClaudeHomeServices() {
   const [tab, setTab] = useState<Tab>("services")
   const serviceTiles: Tile[] = services.map((s, i) => ({
@@ -55,7 +60,7 @@ export function ClaudeHomeServices() {
     title: p.name,
     description: p.line,
     image: p.image,
-    position: "50% 50%",
+    position: PLATFORM_IMAGE_POSITIONS[p.name] ?? "50% 50%",
   }))
   const tiles = tab === "services" ? serviceTiles : platformTiles
   const rows = [tiles.slice(0, 3), tiles.slice(3, 6)].filter((r) => r.length > 0)

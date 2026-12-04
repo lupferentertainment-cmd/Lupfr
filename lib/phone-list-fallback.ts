@@ -1,6 +1,8 @@
 export const PHONE_LIST_FALLBACK_MESSAGE = "Signup not configured. Opening email to send to LUPFR instead."
 
-const LUPFR_EMAIL = "will@lupfr.com"
+import { PUBLIC_CONTACT_EMAIL } from "@/lib/site"
+
+const LUPFR_EMAIL = PUBLIC_CONTACT_EMAIL
 
 interface PhoneListMailtoPayload {
   name: string

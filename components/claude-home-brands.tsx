@@ -44,14 +44,14 @@ export function ClaudeHomeBrands() {
               <GoldShineText>Find your side.</GoldShineText>
             </h2>
           </div>
-          <div className="flex max-w-[400px] flex-col gap-3 max-[900px]:contents">
-            <p className="m-0 text-base leading-[1.55] text-[#e6e0d4] max-[900px]:order-2 max-[900px]:whitespace-nowrap max-[900px]:text-[clamp(12.5px,3.9vw,15px)] max-[900px]:leading-snug">
+          <div className="flex max-w-[400px] flex-col gap-3 max-[900px]:contents min-[901px]:mb-1.5 min-[901px]:max-w-[430px] min-[901px]:gap-5 min-[901px]:border-l min-[901px]:border-white/10 min-[901px]:pl-7">
+            <p className="m-0 text-base leading-[1.55] text-[#e6e0d4] min-[901px]:text-[17px] min-[901px]:leading-[1.5] min-[901px]:text-pretty max-[900px]:order-2 max-[900px]:whitespace-nowrap max-[900px]:text-[clamp(12.5px,3.9vw,15px)] max-[900px]:leading-snug">
               <span className="max-[900px]:hidden">Four experience brands, one crew. Each one built around a different setting.</span>
               <span className="hidden max-[900px]:inline">Four brands, one crew. Pick your setting.</span>
             </p>
             <Link
               href="/brands"
-              className="w-fit font-mono text-[10px] uppercase tracking-[0.16em] text-[#e8caa0] no-underline transition-colors hover:text-[#fdf6e8] max-[900px]:order-4 max-[900px]:mt-1 max-[900px]:self-center max-[900px]:text-[11px]"
+              className="w-fit font-mono text-[10px] uppercase tracking-[0.16em] text-[#e8caa0] no-underline transition-colors hover:text-[#fdf6e8] min-[901px]:text-[11.5px] min-[901px]:tracking-[0.18em] max-[900px]:order-4 max-[900px]:mt-1 max-[900px]:self-center max-[900px]:text-[11px]"
             >
               Explore LUPFR →
             </Link>

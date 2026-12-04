@@ -584,7 +584,9 @@ describe("contact structure", () => {
 
 describe("footer contact info", () => {
   it("footer carries email, location, and the protected phone", () => {
-    expect(footer).toContain("will@lupfr.com")
+    // Public contact email is events@ (owner, 2026-12-03); will@ stays internal-only.
+    expect(footer).toContain("PUBLIC_CONTACT_EMAIL")
+    expect(footer).not.toContain("will@lupfr.com")
     // HQ copy updated (owner's direct instruction, 2026-10-02): the full
     // street address, replacing the prior "Old Town Pasadena — 6th Floor".
     expect(footer).toContain("87 N Raymond Ave, Floor 6, Pasadena, CA")

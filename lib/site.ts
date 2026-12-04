@@ -33,3 +33,6 @@ export const BLOG_PUBLIC_ACCESS_ENABLED = false as const
  * Dedicated contact page (same form as the home `#contact` section). “Book an Event” CTAs use this.
  */
 export const CONTACT_PAGE_PATH = "/contact" as const
+
+/** Public contact email shown on the site (footer, mailto links). Internal form recipients live in lib/resend.ts. */
+export const PUBLIC_CONTACT_EMAIL = "events@lupfr.com" as const

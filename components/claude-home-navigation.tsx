@@ -63,24 +63,26 @@ export function ClaudeHomeNavigation() {
         transparent ? "border-transparent bg-transparent" : "border-white/10 bg-[#070605]/90 backdrop-blur-md"
       }`}
     >
-      <nav aria-label="Primary" className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 px-5 sm:px-7 lg:px-8">
-        <Link href={isHome ? "#" : "/"} aria-label="LUPFR home" className="shrink-0">
+      {/* lg+: logo | links | CTA as a 1fr/auto/1fr grid so the links sit on the page's centre line, not between the logo
+          and the (wider) CTA. Below lg the bar is unchanged (flex, links hidden). Owner feedback 2026-12-03. */}
+      <nav aria-label="Primary" className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 px-5 sm:px-7 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-8">
+        <Link href={isHome ? "#" : "/"} aria-label="LUPFR home" className="shrink-0 lg:justify-self-start">
           <LupfrLogoImage width={300} height={100} sizes="170px" className="h-11 w-auto object-contain" priority />
         </Link>
 
-        <div className="hidden min-w-0 flex-1 items-center justify-center gap-[30px] whitespace-nowrap lg:flex">
+        <div className="hidden min-w-0 items-center justify-center gap-[30px] whitespace-nowrap lg:flex xl:gap-[40px] 2xl:gap-[48px]">
           {links.map((link) => (
             <NavAnchor
               key={link[1]}
               link={link}
               isHome={isHome}
               pathname={pathname}
-              className="font-condensed text-[15px] font-semibold uppercase tracking-[0.12em] text-[#bdb6a9] transition-colors hover:text-white aria-[current=page]:text-white"
+              className="font-condensed text-[15px] font-semibold uppercase tracking-[0.12em] text-[#bdb6a9] transition-colors hover:text-white aria-[current=page]:text-white xl:text-[18px] 2xl:text-[19px]"
             />
           ))}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 lg:justify-self-end">
           <Link href={CONTACT_PAGE_PATH} className="hidden rounded-full btn-metallic-gold px-4 py-2.5 text-xs font-semibold sm:inline-flex">
             Plan Your Event
           </Link>
