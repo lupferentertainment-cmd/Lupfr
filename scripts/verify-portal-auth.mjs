@@ -55,7 +55,7 @@ async function tokenFor(email) {
 /** Open the magic link the way the email template builds it, then press Continue. */
 async function signIn(page, email) {
   const token = await tokenFor(email)
-  await page.goto(`${BASE}/portal/auth/confirm?token_hash=${encodeURIComponent(token)}&type=email`)
+  await page.goto(`${BASE}/client/auth/confirm?token_hash=${encodeURIComponent(token)}&type=email`)
   await page.getByRole("button", { name: /continue to portal/i }).click()
   await page.waitForLoadState("networkidle")
   return token
@@ -73,12 +73,12 @@ try {
     { client_id: clientB.id, user_id: userB.id },
   ]), "members")
 
-  // 1. Signed out: /portal → login; headers private + noindex.
+  // 1. Signed out: /client → login; headers private + noindex.
   {
     const ctx = await browser.newContext()
     const page = await ctx.newPage()
-    const res = await page.goto(`${BASE}/portal`)
-    check("signed-out /portal redirects to login", new URL(page.url()).pathname === "/portal/login", page.url())
+    const res = await page.goto(`${BASE}/client`)
+    check("signed-out /client redirects to login", new URL(page.url()).pathname === "/client/login", page.url())
     check("login is noindex", /noindex/.test(res.headers()["x-robots-tag"] ?? ""))
     check("login is private,no-store", (res.headers()["cache-control"] ?? "").includes("no-store"))
     check("no marketing phone popup on portal", (await page.locator("text=/phone list/i").count()) === 0)
@@ -100,7 +100,7 @@ try {
     const ctx = await browser.newContext()
     const page = await ctx.newPage()
     usedToken = await signIn(page, userA.email)
-    check("A lands on /portal", new URL(page.url()).pathname === "/portal", page.url())
+    check("A lands on /client", new URL(page.url()).pathname === "/client", page.url())
     const html = await page.content()
     check("A sees client A", html.includes(clientA.name))
     check("A never receives client B", !html.includes(clientB.name))
@@ -110,21 +110,21 @@ try {
     check("session cookie set", sb.length > 0)
     check("session cookie httpOnly + SameSite=Lax", sb.every((c) => c.httpOnly && c.sameSite === "Lax"))
     check("tokens invisible to page JS", !(await page.evaluate(() => document.cookie)).includes("sb-"))
-    // Double tap / Back re-submit of the spent token while signed in → /portal, not "expired".
-    await page.goto(`${BASE}/portal/auth/confirm?token_hash=${encodeURIComponent(usedToken)}&type=email`)
+    // Double tap / Back re-submit of the spent token while signed in → /client, not "expired".
+    await page.goto(`${BASE}/client/auth/confirm?token_hash=${encodeURIComponent(usedToken)}&type=email`)
     await page.getByRole("button", { name: /continue to portal/i }).click()
     await page.waitForLoadState("networkidle")
-    check("re-submitted link while signed in → /portal", new URL(page.url()).pathname === "/portal", page.url())
+    check("re-submitted link while signed in → /client", new URL(page.url()).pathname === "/client", page.url())
     await page.reload()
-    check("session survives reload", new URL(page.url()).pathname === "/portal")
-    check("/portal/login bounces a signed-in member to /portal", await page.goto(`${BASE}/portal/login`).then(() => new URL(page.url()).pathname === "/portal"))
+    check("session survives reload", new URL(page.url()).pathname === "/client")
+    check("/client/login bounces a signed-in member to /client", await page.goto(`${BASE}/client/login`).then(() => new URL(page.url()).pathname === "/client"))
 
     // 4. Sign out.
     await page.locator('[data-portal-signout]').first().click()
-    await page.waitForURL(/\/portal\/login/)
-    check("sign out → login", new URL(page.url()).pathname === "/portal/login")
-    await page.goto(`${BASE}/portal`)
-    check("after sign out /portal → login", new URL(page.url()).pathname === "/portal/login")
+    await page.waitForURL(/\/client\/login/)
+    check("sign out → login", new URL(page.url()).pathname === "/client/login")
+    await page.goto(`${BASE}/client`)
+    check("after sign out /client → login", new URL(page.url()).pathname === "/client/login")
     check("session cookie cleared", !(await ctx.cookies()).some((c) => c.name.startsWith(`sb-${REF}`) && c.value))
     await ctx.close()
   }
@@ -133,15 +133,15 @@ try {
   {
     const ctx = await browser.newContext()
     const page = await ctx.newPage()
-    await page.goto(`${BASE}/portal/auth/confirm?token_hash=${encodeURIComponent(usedToken)}&type=email`)
+    await page.goto(`${BASE}/client/auth/confirm?token_hash=${encodeURIComponent(usedToken)}&type=email`)
     await page.getByRole("button", { name: /continue to portal/i }).click()
     await page.waitForURL(/error=link/)
     check("reused link → error", (await page.locator('[data-portal-error="link"]').count()) === 1)
-    await page.goto(`${BASE}/portal/auth/confirm?token_hash=${"x".repeat(40)}&type=email`)
+    await page.goto(`${BASE}/client/auth/confirm?token_hash=${"x".repeat(40)}&type=email`)
     await page.getByRole("button", { name: /continue to portal/i }).click()
     await page.waitForURL(/error=link/)
     check("garbage token → error", new URL(page.url()).searchParams.get("error") === "link")
-    await page.goto(`${BASE}/portal/auth/confirm?type=recovery&token_hash=${"y".repeat(40)}`)
+    await page.goto(`${BASE}/client/auth/confirm?type=recovery&token_hash=${"y".repeat(40)}`)
     check("disallowed type → error", new URL(page.url()).searchParams.get("error") === "link")
     await ctx.close()
   }
@@ -149,11 +149,11 @@ try {
   // 6. GET on the confirm page must not spend the token (link scanners).
   {
     const token = await tokenFor(userB.email)
-    const scan = await fetch(`${BASE}/portal/auth/confirm?token_hash=${encodeURIComponent(token)}&type=email`)
+    const scan = await fetch(`${BASE}/client/auth/confirm?token_hash=${encodeURIComponent(token)}&type=email`)
     check("scanner GET is harmless (200, no cookie)", scan.status === 200 && !(scan.headers.get("set-cookie") ?? "").includes("sb-"))
     const ctx = await browser.newContext()
     const page = await ctx.newPage()
-    await page.goto(`${BASE}/portal/auth/confirm?token_hash=${encodeURIComponent(token)}&type=email`)
+    await page.goto(`${BASE}/client/auth/confirm?token_hash=${encodeURIComponent(token)}&type=email`)
     await page.getByRole("button", { name: /continue to portal/i }).click()
     await page.waitForLoadState("networkidle")
     const html = await page.content()
@@ -165,11 +165,11 @@ try {
   {
     const token = await tokenFor(userA.email)
     const body = new URLSearchParams({ token_hash: token, type: "email" })
-    const r1 = await fetch(`${BASE}/portal/auth/verify`, { method: "POST", body, headers: { origin: "https://evil.test" }, redirect: "manual" })
+    const r1 = await fetch(`${BASE}/client/auth/verify`, { method: "POST", body, headers: { origin: "https://evil.test" }, redirect: "manual" })
     check("cross-origin verify POST → 403", r1.status === 403, String(r1.status))
-    const r2 = await fetch(`${BASE}/portal/auth/verify`, { method: "POST", body, redirect: "manual" })
+    const r2 = await fetch(`${BASE}/client/auth/verify`, { method: "POST", body, redirect: "manual" })
     check("verify POST without Origin → 403", r2.status === 403, String(r2.status))
-    const r3 = await fetch(`${BASE}/portal/auth/verify`, { redirect: "manual" })
+    const r3 = await fetch(`${BASE}/client/auth/verify`, { redirect: "manual" })
     check("verify GET not allowed", r3.status === 405 || r3.status === 404, String(r3.status))
   }
 
@@ -187,7 +187,7 @@ try {
   // 9. Robots + /docs still blocked.
   {
     const robots = await (await fetch(`${BASE}/robots.txt`)).text()
-    check("robots disallows /portal", robots.includes("Disallow: /portal"))
+    check("robots disallows /client", robots.includes("Disallow: /client"))
     check("/docs still 404", (await fetch(`${BASE}/docs/portal/PORTAL_SPEC.md`)).status === 404)
   }
 } catch (err) {

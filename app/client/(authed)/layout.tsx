@@ -9,8 +9,8 @@ import { getPortalViewer } from "@/lib/portal/viewer"
 import { PORTAL_LOGIN_PATH } from "@/lib/portal/redirect"
 
 /**
- * Auth gate for every signed-in /portal page. Runs on each request (force-dynamic in
- * app/portal/layout.tsx): no valid Supabase user → login; user with no client membership →
+ * Auth gate for every signed-in /client page. Runs on each request (force-dynamic in
+ * app/client/layout.tsx): no valid Supabase user → login; user with no client membership →
  * "no access". proxy.ts only refreshes cookies; it never decides access.
  */
 export default async function PortalAuthedLayout({ children }: { children: ReactNode }) {

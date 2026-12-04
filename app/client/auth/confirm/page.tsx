@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Confirm sign-in", referrer: "same-or
 
 /**
  * Magic-link landing page. The one-time token is only spent when the person presses the
- * button (POST /portal/auth/verify) — email security scanners that pre-fetch links with GET
+ * button (POST /client/auth/verify) — email security scanners that pre-fetch links with GET
  * would otherwise burn the link before the client ever clicks it.
  */
 export default async function PortalConfirmPage({
@@ -29,7 +29,7 @@ export default async function PortalConfirmPage({
         {type === "invite" ? "Welcome" : "Almost in"}
       </h1>
       <p className="mt-3 text-[#BDB6A9]">Tap continue to finish signing in to your LUPFR client portal.</p>
-      <form method="post" action="/portal/auth/verify" className="mt-8">
+      <form method="post" action="/client/auth/verify" className="mt-8">
         <input type="hidden" name="token_hash" value={tokenHash} />
         <input type="hidden" name="type" value={type} />
         <PortalContinueButton />

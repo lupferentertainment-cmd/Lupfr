@@ -1,7 +1,7 @@
 "use client"
 
 import { useActionState } from "react"
-import { requestMagicLinkAction } from "@/app/portal/login/actions"
+import { requestMagicLinkAction } from "@/app/client/login/actions"
 import type { PortalLoginState } from "@/lib/portal/login"
 import { portalButtonClass } from "@/components/portal/portal-brand"
 

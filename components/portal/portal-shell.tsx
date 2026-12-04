@@ -28,7 +28,7 @@ export function PortalShell({ ctx, children }: { ctx: PortalContext; children: R
             </span>
             <PortalCrumb clientName={ctx.client.name} />
             {ctx.clients.length > 1 ? <ClientSwitcher clients={ctx.clients} current={ctx.client.id} /> : null}
-            <form method="post" action="/portal/auth/signout" className="toplinks" style={{ flexDirection: "row" }}>
+            <form method="post" action="/client/auth/signout" className="toplinks" style={{ flexDirection: "row" }}>
               <button type="submit" className="lnk" data-portal-signout="true">Sign out</button>
             </form>
           </div>

@@ -119,10 +119,10 @@ describe("links and inputs", () => {
     for (const bad of ["   ", "x".repeat(4001), null]) expect(parseMessage(bad)).toBeNull()
   })
   it("nav highlights the right tab", () => {
-    expect(activeNavKey("/portal")).toBe("overview")
-    expect(activeNavKey("/portal/events")).toBe("events")
-    expect(activeNavKey("/portal/messages/x")).toBe("messages")
-    expect(activeNavKey("/portal/unknown")).toBe("overview")
+    expect(activeNavKey("/client")).toBe("overview")
+    expect(activeNavKey("/client/events")).toBe("events")
+    expect(activeNavKey("/client/messages/x")).toBe("messages")
+    expect(activeNavKey("/client/unknown")).toBe("overview")
   })
 })
 
@@ -145,20 +145,20 @@ describe("portal pages never read admin-only data (static)", () => {
   })
   it("no portal page, component or action uses the service-role key", () => {
     const files = [
-      "lib/portal/data.ts", "app/portal/(authed)/actions.ts", "app/portal/(authed)/page.tsx", "app/portal/(authed)/events/page.tsx",
-      "app/portal/(authed)/todos/page.tsx", "app/portal/(authed)/documents/page.tsx", "app/portal/(authed)/payments/page.tsx",
-      "app/portal/(authed)/messages/page.tsx", "components/portal/services-picker.tsx",
+      "lib/portal/data.ts", "app/client/(authed)/actions.ts", "app/client/(authed)/page.tsx", "app/client/(authed)/events/page.tsx",
+      "app/client/(authed)/todos/page.tsx", "app/client/(authed)/documents/page.tsx", "app/client/(authed)/payments/page.tsx",
+      "app/client/(authed)/messages/page.tsx", "components/portal/services-picker.tsx",
     ]
     for (const f of files) expect(read(f), f).not.toMatch(/SERVICE_ROLE|supabase-server|getPortalServiceConfig/)
   })
   it("portal.css is scoped under .pt (cannot restyle the marketing site)", () => {
-    const css = read("app/portal/portal.css").replace(/\/\*[\s\S]*?\*\//g, "")
+    const css = read("app/client/portal.css").replace(/\/\*[\s\S]*?\*\//g, "")
     const selectors = [...css.matchAll(/(^|})\s*([^@{}][^{}]*)\{/g)].map((m) => m[2].trim()).filter((s) => !/^(from|to|\d+%|@)/.test(s))
     expect(selectors.length).toBeGreaterThan(100)
     for (const sel of selectors) for (const part of sel.split(",")) expect(part.trim(), part).toMatch(/^\.pt(\b|[ :.[])/)
   })
   it("client-facing copy avoids sales-stage words", () => {
-    for (const f of ["app/portal/(authed)/page.tsx", "app/portal/(authed)/events/page.tsx"]) {
+    for (const f of ["app/client/(authed)/page.tsx", "app/client/(authed)/events/page.tsx"]) {
       expect(read(f), f).not.toMatch(/\b(booked|qualify|discovery|scoping)\b/i)
     }
   })

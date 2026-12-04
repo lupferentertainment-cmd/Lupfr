@@ -279,12 +279,12 @@ describe("invites", () => {
     return { db: { from: chain, auth } as never, calls }
   }
 
-  it("new person: invite email (redirect to /portal/auth/confirm), then membership", async () => {
+  it("new person: invite email (redirect to /client/auth/confirm), then membership", async () => {
     const { addClientMember } = await import("@/lib/portal/admin/invite")
     const { db, calls } = fakeDb({ profile: null })
     const r = await addClientMember(db, "client-1", "new@example.com", "https://lupfr.com")
     expect(r).toEqual({ status: "invited", dryRun: false, userId: "new-user" })
-    expect(calls[0]).toBe("invite:new@example.com:https://lupfr.com/portal/auth/confirm")
+    expect(calls[0]).toBe("invite:new@example.com:https://lupfr.com/client/auth/confirm")
     expect(calls[1]).toBe('insert:client_members:{"client_id":"client-1","user_id":"new-user"}')
   })
 
@@ -312,7 +312,7 @@ describe("invites", () => {
     const { db, calls } = fakeDb({ profile: "u9" })
     expect((await addClientMember(db, "c", "old@example.com", "https://lupfr.com")).status).toBe("linked")
     expect(calls).toEqual(['insert:client_members:{"client_id":"c","user_id":"u9"}'])
-    expect(signInWithOtp).toHaveBeenCalledWith({ email: "old@example.com", options: { shouldCreateUser: false, emailRedirectTo: "https://lupfr.com/portal/auth/confirm" } })
+    expect(signInWithOtp).toHaveBeenCalledWith({ email: "old@example.com", options: { shouldCreateUser: false, emailRedirectTo: "https://lupfr.com/client/auth/confirm" } })
     signInWithOtp.mockResolvedValueOnce({ error: { message: "smtp" } } as never)
     await expect(addClientMember(fakeDb({ profile: "u9" }).db, "c", "old@example.com", "https://lupfr.com")).rejects.toThrow(/sign-in email failed/)
     vi.doUnmock("@supabase/supabase-js")
@@ -352,13 +352,13 @@ describe("portal admin guards (static)", () => {
     expect(importers.sort()).toEqual(["app/admin/(authed)/(portal)/actions.ts", "app/admin/(authed)/(portal)/layout.tsx", "lib/portal/admin/data.ts"].sort())
     const adminDataUsers = files.filter((f) => /portal\/admin\/data["']/.test(read(f)) && !f.endsWith("lib/portal/admin/view-model.ts"))
     for (const f of [...importers, ...adminDataUsers]) {
-      expect(f.startsWith("app/portal") || f.startsWith("components/portal/") && !f.startsWith("components/portal/admin/"), f).toBe(false)
+      expect(f.startsWith("app/client") || f.startsWith("components/portal/") && !f.startsWith("components/portal/admin/"), f).toBe(false)
       expect(read(f).startsWith('"use client"'), f).toBe(false)
     }
   })
 
   it("client portal code never imports admin modules", () => {
-    for (const f of ["lib/portal/data.ts", "app/portal/(authed)/page.tsx", "app/portal/(authed)/documents/page.tsx", "components/portal/portal-shell.tsx"]) {
+    for (const f of ["lib/portal/data.ts", "app/client/(authed)/page.tsx", "app/client/(authed)/documents/page.tsx", "components/portal/portal-shell.tsx"]) {
       expect(read(f), f).not.toMatch(/portal\/admin|supabase\/admin|admin-auth/)
     }
   })

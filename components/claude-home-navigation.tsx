@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { Menu, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { LupfrLogoImage } from "@/components/lupfr-logo-image"
+import { PORTAL_LOGIN_PATH } from "@/lib/portal/paths"
 import { CONTACT_PAGE_PATH } from "@/lib/site"
 
 // Round 15 (2026-11-17): About and Team moved to their own page. On the home page the first four
@@ -107,6 +108,9 @@ export function ClaudeHomeNavigation() {
             ))}
             <Link href={CONTACT_PAGE_PATH} onClick={() => setOpen(false)} className="mt-2 inline-flex w-fit rounded-sm btn-metallic-gold px-5 py-3 font-mono text-xs font-bold uppercase tracking-[0.14em]">
               Plan Your Event
+            </Link>
+            <Link href={PORTAL_LOGIN_PATH} prefetch={false} onClick={() => setOpen(false)} data-mobile-client-login className="w-fit font-mono text-[11px] uppercase tracking-[0.14em] text-[#bdb6a9] hover:text-white">
+              Client login
             </Link>
           </nav>
         </div>

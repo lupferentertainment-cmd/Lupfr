@@ -23,6 +23,7 @@ import { ScrollReveal } from "@/components/scroll-reveal"
 import { GoldShineText } from "@/components/gold-shine-text"
 import { BLOG_PUBLIC_ACCESS_ENABLED, PUBLIC_CONTACT_EMAIL } from "@/lib/site"
 import { getPartners, type PartnerLogoTreatment } from "@/lib/data/partners"
+import { PORTAL_LOGIN_PATH } from "@/lib/portal/paths"
 
 const partners = getPartners()
 
@@ -380,7 +381,7 @@ export function Footer() {
         >
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 text-sm text-muted-foreground text-center sm:text-left">
             <span>&copy; {new Date().getFullYear()} <GoldShineText scrollTargetRef={ref}>LUPFR Entertainment</GoldShineText>. All rights reserved.</span>
-            <Link href="/portal/login" prefetch={false} className="hover:text-foreground transition-colors" data-footer-client-login>
+            <Link href={PORTAL_LOGIN_PATH} prefetch={false} className="hover:text-foreground transition-colors" data-footer-client-login>
               Client login
             </Link>
             {footerLinks.legal.map((link) => (

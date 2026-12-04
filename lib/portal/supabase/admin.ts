@@ -5,7 +5,7 @@ import { getPortalServiceConfig } from "@/lib/portal/env"
  * Portal SERVICE-ROLE client (bypasses RLS). Server-only: import it only from
  * `lib/portal/admin/*` and `app/admin/(authed)/(portal)/*`, and only after
  * `requireAdminSession()` — `tests/unit/portal-admin.test.ts` enforces both.
- * Never import it from a "use client" file or anything under app/portal.
+ * Never import it from a "use client" file or anything under app/client.
  */
 let cached: SupabaseClient | null = null
 

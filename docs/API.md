@@ -143,31 +143,31 @@ Phone numbers are validated with a permissive phone pattern. Emails, when presen
 
 ---
 
-## Client portal auth (`/portal/*`)
+## Client portal auth (`/client/*`)
 
 Pages and handlers on the primary host. Every response carries `X-Robots-Tag: noindex, nofollow, noarchive` and is uncached (`private, no-store`). Details: `docs/ARCHITECTURE.md` → "Client portal: auth".
 
-**`/portal/login` (server action `requestMagicLinkAction`).** Form field `email`. Invite-only magic link (`shouldCreateUser: false`) to `<origin>/portal/auth/confirm`.
+**`/client/login` (server action `requestMagicLinkAction`).** Form field `email`. Invite-only magic link (`shouldCreateUser: false`) to `<origin>/client/auth/confirm`.
 - Valid email → always "Check your email" (same answer for unknown addresses).
 - Invalid email → "Enter a valid email address."; more than 5 requests / 15 min / IP or 3 / 15 min / email → "Too many sign-in requests…"; portal env missing → "The client portal is unavailable right now."
 
-**`GET /portal/auth/confirm?token_hash=…&type=email|magiclink|invite`.** Renders a "Continue to portal" form. Never verifies the token. Missing/invalid params → redirect to `/portal/login?error=link`.
+**`GET /client/auth/confirm?token_hash=…&type=email|magiclink|invite`.** Renders a "Continue to portal" form. Never verifies the token. Missing/invalid params → redirect to `/client/login?error=link`.
 
-**`POST /portal/auth/verify`.** Form fields `token_hash`, `type`.
+**`POST /client/auth/verify`.** Form fields `token_hash`, `type`.
 - `403`: `Origin` missing or not this host (login-CSRF guard)
-- `303 → /portal`: token verified, session cookies set (httpOnly, SameSite=Lax, Secure in production)
-- `303 → /portal/login?error=link`: invalid, expired (15 min) or already used token
+- `303 → /client`: token verified, session cookies set (httpOnly, SameSite=Lax, Secure in production)
+- `303 → /client/login?error=link`: invalid, expired (15 min) or already used token
 
-**`POST /portal/auth/signout`.** Signs out locally, clears `sb-fdkmdaroowygygbsxues-auth-token*`, `303 → /portal/login`.
+**`POST /client/auth/signout`.** Signs out locally, clears `sb-fdkmdaroowygygbsxues-auth-token*`, `303 → /client/login`.
 
-### Client portal server actions (`app/portal/(authed)/actions.ts`)
+### Client portal server actions (`app/client/(authed)/actions.ts`)
 
-Next.js server actions, callable only with a portal session cookie. Each validates its input (`lib/portal/actions-input.ts`), calls a `security definer` RPC **as the signed-in user** (membership is re-checked in Postgres) and revalidates `/portal`. Invalid input or an RPC refusal changes nothing.
+Next.js server actions, callable only with a portal session cookie. Each validates its input (`lib/portal/actions-input.ts`), calls a `security definer` RPC **as the signed-in user** (membership is re-checked in Postgres) and revalidates `/client`. Invalid input or an RPC refusal changes nothing.
 - `toggleTodoAction(id)` → `portal_toggle_todo`: only `owner='client'` to-dos of the user's clients.
 - `postMessageAction(prev, form{client_id, text})` → `portal_post_message`. Text is trimmed, CRLF normalised, 1–4000 chars. Returns `{status: "ok" | "error", message?}`.
 - `requestServiceAction(form{event_id, service_id, tier})` → `portal_request_service` (tier `starter|elevated|premium`; re-requesting switches the tier).
 - `removeServiceRequestAction(form{id})` → `portal_remove_service_request` (status `requested` → `removed`; confirmed requests can't be removed).
-- `selectClientAction(form{client_id})`: sets the httpOnly `portal_client` cookie (path `/portal`, 180 days) and redirects to `/portal`. The id is honoured only if the user is a member of that client.
+- `selectClientAction(form{client_id})`: sets the httpOnly `portal_client` cookie (path `/client`, 180 days) and redirects to `/client`. The id is honoured only if the user is a member of that client.
 
 ---
 

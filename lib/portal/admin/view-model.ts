@@ -5,7 +5,7 @@ import {
   type TodoRow,
 } from "@/lib/portal/types"
 
-/** Admin-only labels. Never render these on /portal (clients see a phase, not a stage). */
+/** Admin-only labels. Never render these on /client (clients see a phase, not a stage). */
 export const STAGE_LABEL: Record<SalesStage, string> = {
   qualify: "Qualifying", discovery: "Discovery", scoping: "Scoping", booked: "Booked", wrapped: "Wrapped",
 }

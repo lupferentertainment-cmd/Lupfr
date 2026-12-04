@@ -7,7 +7,7 @@ import { PORTAL_NAV, activeNavKey } from "@/components/portal/nav-items"
 
 /** Sidebar on desktop, fixed bottom tab bar on phones (portal.css @media ≤760px). */
 export function PortalNav() {
-  const active = activeNavKey(usePathname() ?? "/portal")
+  const active = activeNavKey(usePathname() ?? "/client")
   return (
     <nav aria-label="Client portal">
       {PORTAL_NAV.map((n) => (
@@ -22,7 +22,7 @@ export function PortalNav() {
 }
 
 export function PortalCrumb({ clientName }: { clientName: string }) {
-  const active = activeNavKey(usePathname() ?? "/portal")
+  const active = activeNavKey(usePathname() ?? "/client")
   const page = PORTAL_NAV.find((n) => n.key === active)?.label ?? "Overview"
   return (
     <div className="crumb">

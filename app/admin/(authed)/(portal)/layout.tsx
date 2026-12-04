@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import "../../../portal/portal.css"
+import "../../../client/portal.css"
 import { AdminShell } from "@/components/portal/admin/admin-shell"
 import { requireAdminSession } from "@/lib/admin-auth"
 import { getPortalAdminClient } from "@/lib/portal/supabase/admin"

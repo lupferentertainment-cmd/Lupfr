@@ -107,7 +107,9 @@ Apply migrations **before** pushing code that depends on them.
 4. **Authentication → Sign In / Providers.** "Allow new users to sign up" **off** (invite-only). Email provider on; **Email OTP Expiration `900`** seconds (15 minutes).
 5. **Authentication → Rate Limits.** After custom SMTP is on, raise "emails sent per hour" (default is tiny) to e.g. 30.
 
-6. **Authentication → Emails → Templates → Invite user** (step 4). Subject `You're invited to the LUPFR client portal`; body = **`supabase/templates/invite.html`** pasted in full. The link must be `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite` (not `{{ .ConfirmationURL }}`), so invites go through the same two-step `/portal/auth/confirm`.
+6. **Authentication → Emails → Templates → Invite user** (step 4). Subject `You're invited to the LUPFR client portal`; body = **`supabase/templates/invite.html`** pasted in full. The link must be `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite` (not `{{ .ConfirmationURL }}`), so invites go through the same two-step `/client/auth/confirm`.
+
+**Client URL `/client` (2026-12-03).** No Supabase setting changes: the Redirect URLs (`https://lupfr.com/**`, preview pattern, localhost) already cover `/client/**`, and both email templates use `{{ .RedirectTo }}`. The Invite template body text now says `lupfr.com/client/login`; re-paste `supabase/templates/invite.html` into **Templates → Invite user** when convenient (the old `/portal/login` text still works via the permanent redirect).
 
 Verify locally with `bun scripts/verify-portal-auth.mjs http://localhost:3000` (no email sent) and one real magic link to `will@lupfr.com`; verify invites with one real "Add member" to a `will+…@lupfr.com` address.
 

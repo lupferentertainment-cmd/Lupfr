@@ -19,7 +19,7 @@ export async function createPortalServerClient() {
         try {
           for (const { name, value, options } of list) store.set(name, value, options)
         } catch {
-          // Server components cannot set cookies; proxy.ts refreshes the session on /portal requests.
+          // Server components cannot set cookies; proxy.ts refreshes the session on /client requests.
         }
       },
     },

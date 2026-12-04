@@ -45,6 +45,6 @@ describe("owner site feedback (2026-12-03)", () => {
   })
 
   it("footer links to the client portal sign-in", () => {
-    expect(read("components/footer.tsx")).toMatch(/href="\/portal\/login"[^>]*data-footer-client-login/)
+    expect(read("components/footer.tsx")).toMatch(/href=\{PORTAL_LOGIN_PATH\}[^>]*data-footer-client-login/)
   })
 })

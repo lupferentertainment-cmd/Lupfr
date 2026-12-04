@@ -1,8 +1,9 @@
 import { SITE_URL } from "@/lib/site"
 
-export const PORTAL_HOME_PATH = "/portal" as const
-export const PORTAL_LOGIN_PATH = "/portal/login" as const
-export const PORTAL_CONFIRM_PATH = "/portal/auth/confirm" as const
+export const PORTAL_HOME_PATH = "/client" as const
+export { PORTAL_LOGIN_PATH } from "@/lib/portal/paths"
+import { PORTAL_LOGIN_PATH } from "@/lib/portal/paths"
+export const PORTAL_CONFIRM_PATH = "/client/auth/confirm" as const
 
 const PRODUCTION_HOSTS = new Set(["lupfr.com", "www.lupfr.com"])
 
@@ -27,7 +28,7 @@ export function portalAuthOrigin(host: string | null, proto: string | null): str
 
 /**
  * Magic-link landing URL. No query string: the email template appends
- * `?token_hash=…&type=email` to `{{ .RedirectTo }}`, and the confirm route always lands on /portal.
+ * `?token_hash=…&type=email` to `{{ .RedirectTo }}`, and the confirm route always lands on /client.
  */
 export function portalConfirmUrl(origin: string): string {
   return new URL(PORTAL_CONFIRM_PATH, origin).toString()

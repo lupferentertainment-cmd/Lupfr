@@ -156,6 +156,16 @@ const nextConfig = {
    * Legacy URLs: on-disk album folder is `public/gallery/boiler_boat_003/`; older links used
    * `/gallery/boiler_boat/` or `/events/boiler_boat_003/...` for the same files.
    */
+  /**
+   * The client portal moved from /portal to /client (owner, 2026-12-03). Permanent (308) so already-sent magic links
+   * (/portal/auth/confirm?token_hash=…, query kept) and POST form targets still work.
+   */
+  async redirects() {
+    return [
+      { source: "/portal", destination: "/client", permanent: true },
+      { source: "/portal/:path*", destination: "/client/:path*", permanent: true },
+    ]
+  },
   async rewrites() {
     return [
       {

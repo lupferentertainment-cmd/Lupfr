@@ -1,6 +1,6 @@
 /*
  * Client portal styles, ported from the design prototype (docs/portal/prototype.html,
- * gitignored) and scoped under `.pt` (app/portal/(authed)/layout.tsx) so nothing leaks
+ * gitignored) and scoped under `.pt` (app/client/(authed)/layout.tsx) so nothing leaks
  * into the marketing site. Fonts map to the site's next/font variables.
  * Edit here, not in the prototype.
  */

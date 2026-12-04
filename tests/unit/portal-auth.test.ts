@@ -42,7 +42,7 @@ describe("portalAuthOrigin / portalConfirmUrl", () => {
   })
 
   it("builds a query-free confirm URL (the email template appends ?token_hash=…)", () => {
-    expect(portalConfirmUrl("https://lupfr.com")).toBe("https://lupfr.com/portal/auth/confirm")
+    expect(portalConfirmUrl("https://lupfr.com")).toBe("https://lupfr.com/client/auth/confirm")
   })
 })
 
@@ -62,7 +62,7 @@ describe("requestPortalMagicLink", () => {
     expect(res).toEqual({ status: "sent", email: "will@example.com" })
     expect(signInWithOtp).toHaveBeenCalledWith({
       email: "will@example.com",
-      options: { shouldCreateUser: false, emailRedirectTo: "https://lupfr.com/portal/auth/confirm" },
+      options: { shouldCreateUser: false, emailRedirectTo: "https://lupfr.com/client/auth/confirm" },
     })
   })
 
@@ -186,18 +186,18 @@ describe("portal env", () => {
   })
 
   it("path helpers", () => {
-    expect(isPortalPath("/portal")).toBe(true)
-    expect(isPortalPath("/portal/login/")).toBe(true)
-    expect(isPortalPath("/portalx")).toBe(false)
+    expect(isPortalPath("/client")).toBe(true)
+    expect(isPortalPath("/client/login/")).toBe(true)
+    expect(isPortalPath("/clientx")).toBe(false)
     expect(isPortalPath("/")).toBe(false)
-    expect(isPortalPathname("/portal/x")).toBe(true)
+    expect(isPortalPathname("/client/x")).toBe(true)
     expect(isPortalPathname("/admin")).toBe(false)
     expect(isPortalPathname(null)).toBe(false)
   })
 })
 
 describe("portal static contracts", () => {
-  it("proxy only refreshes sessions inside the /portal branch and never gates auth", () => {
+  it("proxy only refreshes sessions inside the /client branch and never gates auth", () => {
     const proxy = read("proxy.ts")
     expect(proxy).toMatch(/if \(isPortalPath\(request\.nextUrl\.pathname\)\) \{\s*return refreshPortalSession\(request\)/)
     expect(proxy).not.toMatch(/redirect\([^)]*portal\/login/)
@@ -207,22 +207,22 @@ describe("portal static contracts", () => {
 
   it("gate uses getUser() (server-validated), never getSession()", () => {
     expect(read("lib/portal/viewer.ts")).toContain("supabase.auth.getUser()")
-    for (const rel of ["lib/portal/viewer.ts", "lib/portal/supabase/server.ts", "app/portal/(authed)/layout.tsx", "app/portal/auth/verify/route.ts"]) {
+    for (const rel of ["lib/portal/viewer.ts", "lib/portal/supabase/server.ts", "app/client/(authed)/layout.tsx", "app/client/auth/verify/route.ts"]) {
       expect(read(rel), rel).not.toContain("getSession(")
     }
   })
 
-  it("portal pages are dynamic + noindex; robots disallows /portal for every agent", () => {
-    const layout = read("app/portal/layout.tsx")
+  it("portal pages are dynamic + noindex; robots disallows /client for every agent", () => {
+    const layout = read("app/client/layout.tsx")
     expect(layout).toContain('dynamic = "force-dynamic"')
     expect(layout).toMatch(/index: false/)
     const robots = read("public/robots.txt")
-    expect(robots.match(/Disallow: \/portal$/gm)?.length).toBe(robots.match(/^User-agent:/gm)?.length)
+    expect(robots.match(/Disallow: \/client$/gm)?.length).toBe(robots.match(/^User-agent:/gm)?.length)
   })
 
   it("magic link is spent only by POST with an Origin check; the GET page never calls verifyOtp", () => {
-    expect(read("app/portal/auth/confirm/page.tsx")).not.toContain("verifyOtp")
-    const verify = read("app/portal/auth/verify/route.ts")
+    expect(read("app/client/auth/confirm/page.tsx")).not.toContain("verifyOtp")
+    const verify = read("app/client/auth/verify/route.ts")
     expect(verify).toContain("export async function POST")
     expect(verify).not.toContain("export async function GET")
     expect(verify).toContain("isSameOriginPost(")
@@ -240,7 +240,7 @@ describe("portal static contracts", () => {
   it("never uses the service-role key or the contacts/telemetry client in portal pages", () => {
     for (const rel of [
       "lib/portal/supabase/server.ts", "lib/portal/viewer.ts", "lib/portal/session-proxy.ts",
-      "app/portal/login/actions.ts", "app/portal/auth/verify/route.ts", "app/portal/(authed)/layout.tsx",
+      "app/client/login/actions.ts", "app/client/auth/verify/route.ts", "app/client/(authed)/layout.tsx",
     ]) {
       const src = read(rel)
       expect(src, rel).not.toContain("SERVICE_ROLE")
@@ -248,7 +248,7 @@ describe("portal static contracts", () => {
     }
   })
 
-  it("marketing chrome is suppressed on /portal", () => {
+  it("marketing chrome is suppressed on /client", () => {
     for (const rel of ["components/cookie-consent.tsx", "components/escape-back.tsx", "components/prefetch-home-route.tsx", "components/phone-list-popup.tsx"]) {
       expect(read(rel), rel).toContain("isPortalPathname(")
     }

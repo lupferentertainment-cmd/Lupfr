@@ -7,7 +7,7 @@ import { portalAuthOrigin, portalConfirmUrl } from "@/lib/portal/redirect"
  *  - New person → Supabase sends the **Invite** email (template: supabase/templates/invite.html,
  *    link `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=invite`), then the membership is added.
  *  - Existing portal user → the membership is added and they get the normal Magic Link email.
- * Both land on `/portal/auth/confirm` on the MAIN host, even when invited from admin.lupfr.com.
+ * Both land on `/client/auth/confirm` on the MAIN host, even when invited from admin.lupfr.com.
  */
 
 export type MemberResult = { status: "invited" | "linked" | "already-member"; dryRun: boolean; userId: string }

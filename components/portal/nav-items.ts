@@ -1,10 +1,10 @@
 export const PORTAL_NAV = [
-  { key: "overview", href: "/portal", label: "Overview", short: "Home" },
-  { key: "events", href: "/portal/events", label: "Events", short: "Events" },
-  { key: "todos", href: "/portal/todos", label: "To-dos", short: "To-dos" },
-  { key: "documents", href: "/portal/documents", label: "Documents", short: "Docs" },
-  { key: "payments", href: "/portal/payments", label: "Payments", short: "Pay" },
-  { key: "messages", href: "/portal/messages", label: "Messages", short: "Inbox" },
+  { key: "overview", href: "/client", label: "Overview", short: "Home" },
+  { key: "events", href: "/client/events", label: "Events", short: "Events" },
+  { key: "todos", href: "/client/todos", label: "To-dos", short: "To-dos" },
+  { key: "documents", href: "/client/documents", label: "Documents", short: "Docs" },
+  { key: "payments", href: "/client/payments", label: "Payments", short: "Pay" },
+  { key: "messages", href: "/client/messages", label: "Messages", short: "Inbox" },
 ] as const
 
 export function activeNavKey(pathname: string): string {

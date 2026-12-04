@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { postMessageAction, type PostMessageState } from "@/app/portal/(authed)/actions"
+import { postMessageAction, type PostMessageState } from "@/app/client/(authed)/actions"
 import { MESSAGE_MAX_LENGTH } from "@/lib/portal/actions-input"
 
 export function MessageForm() {

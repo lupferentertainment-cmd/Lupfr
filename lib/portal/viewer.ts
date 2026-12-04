@@ -8,7 +8,7 @@ export type PortalViewer =
   | { status: "ok"; userId: string; email: string | null; clients: { id: string; name: string }[] }
 
 /**
- * Who is looking at /portal, resolved once per request. getUser() validates the session with
+ * Who is looking at /client, resolved once per request. getUser() validates the session with
  * Supabase Auth (not just the cookie), and the client list is read through RLS, so it can only
  * contain clients this user is a member of.
  */

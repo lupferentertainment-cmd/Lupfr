@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 
-vi.mock("@/app/portal/(authed)/actions", () => ({
+vi.mock("@/app/client/(authed)/actions", () => ({
   requestServiceAction: vi.fn(),
   removeServiceRequestAction: vi.fn(),
   toggleTodoAction: vi.fn(),

@@ -172,7 +172,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     }
 
     // Client portal: refresh the Supabase session cookie + private/noindex headers.
-    // Auth is enforced in app/portal/(authed)/layout.tsx, not here.
+    // Auth is enforced in app/client/(authed)/layout.tsx, not here.
     if (isPortalPath(request.nextUrl.pathname)) {
       return refreshPortalSession(request)
     }

@@ -4,7 +4,7 @@ Reference prototype: `docs/portal/prototype.html` (open in a browser; "Client vi
 
 ## Existing code to build on (check first)
 - Operator admin already exists at `/admin` (admin.lupfr.com) with its own login (`ADMIN_*` env vars). Reuse its admin session check and patterns. **Supabase: the portal uses its own project (`fdkmdaroowygygbsxues`) with `PORTAL_*` env names. It never touches the site's contacts/telemetry project (`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`, `lib/supabase-server.ts`)** (owner decision, 2026-12-02).
-- Portal admin pages live inside the existing `/admin`. Client pages live at `/portal`.
+- Portal admin pages live inside the existing `/admin`. Client pages live at `/client`.
 
 ## Stack
 - Next.js (this repo), Supabase Auth (email magic link for clients), Postgres + Row Level Security, Storage (private bucket `client-docs`).
@@ -19,7 +19,7 @@ Reference prototype: `docs/portal/prototype.html` (open in a browser; "Client vi
 
 ## Roles
 - **admin** — Will (+ staff later). Full access via `/admin`.
-- **client member** — login tied to one client account; sees only that client at `/portal`.
+- **client member** — login tied to one client account; sees only that client at `/client`.
 
 ## Tables
 - `profiles` (id = auth.users.id, email, full_name, role: 'admin' | 'client')
@@ -44,7 +44,7 @@ Only booked clients go into the portal. Prospects and the sales pipeline can be 
 ## Pages (all in the prototype)
 - Navigation: no workspace switcher. Admin lands on the Dashboard (pipeline); sidebar = Dashboard, Events, To-dos, Payments, Messages, Clients across all clients. Clicking a deal/client opens that client's page (`/admin/clients/[id]/…`) with a "← Dashboard" button, breadcrumb (Dashboard / Clients / Client) and section tabs (Overview, Events, To-dos, Documents, Payments, Messages). Browser back works. Clients see only their own sidebar sections.
 - `/admin` portal section: Pipeline (KPIs, brand filter, 5 sales-stage columns, Needs attention), Events, To-dos, Payments, Inbox, Clients (+ add client, add member → magic-link invite), **Update queue** (approve/reject AI-proposed changes; approved changes write + audit_log).
-- `/portal` client workspace: Overview (hero + countdown, planning steps, next move, "Add services" menu by category with Starter/Elevated/Premium tiers and indicative prices (admin can hide prices), note), Events, To-dos, Documents, Payments (Pay now → instructions dialog + "I've sent payment" → message), Messages.
+- `/client` client workspace: Overview (hero + countdown, planning steps, next move, "Add services" menu by category with Starter/Elevated/Premium tiers and indicative prices (admin can hide prices), note), Events, To-dos, Documents, Payments (Pay now → instructions dialog + "I've sent payment" → message), Messages.
 
 ## Rules
 - Booked revenue and prospective budgets are separate; blank budgets stay blank.
@@ -52,7 +52,7 @@ Only booked clients go into the portal. Prospects and the sales pipeline can be 
 - Seed: the deals in the prototype's `seed()` (real LUPFR leads).
 
 ## Build phases
-1. Schema + RLS + seed; auth + route guards; `/admin` portal pages; `/portal` client pages; uploads; payment instructions (manual Zelle/Venmo/ACH text). Ship this first.
+1. Schema + RLS + seed; auth + route guards; `/admin` portal pages; `/client` client pages; uploads; payment instructions (manual Zelle/Venmo/ACH text). Ship this first.
 2. Stripe Invoicing (card + ACH): create invoice from a payment row, hosted invoice link on "Pay now", webhook `invoice.paid` → mark paid. E-signature (Dropbox Sign or PandaDoc): send proposal from a document row, webhook on completion → mark "Proposal signed" done. Verify webhook signatures.
 3. AI update queue: a scheduled Claude task reads Gmail/Drive/Calendar and inserts `update_queue` rows only (never edits records directly). Will approves in `/admin`.
 
@@ -71,7 +71,7 @@ Only booked clients go into the portal. Prospects and the sales pipeline can be 
 - **Internal docs (venue agreements, vendor/talent contracts, quotes) are never uploaded through the portal.** They stay in #LUPFR. The admin-only "Third-party & vendor contracts" section stores links only, which open only for people who already have #LUPFR access.
 
 ## V1 scope (ship first)
-- Auth: magic-link login (Supabase), `/portal` for client members, portal admin inside existing `/admin`. Supabase Auth emails sent through Resend SMTP using a dedicated send-only Resend key (not `RESEND_API_KEY`) from `events@lupfr.com` (a real mailbox; also the contact address shown in portal emails and pages) — the default Supabase mailer is heavily rate-limited. Invite-only (sign-ups off), 15-minute one-time links, spent only on a "Continue" POST (owner decisions, 2026-12-03). Built in step 2; see `docs/ARCHITECTURE.md` → "Client portal: auth".
+- Auth: magic-link login (Supabase), `/client` for client members, portal admin inside existing `/admin`. Supabase Auth emails sent through Resend SMTP using a dedicated send-only Resend key (not `RESEND_API_KEY`) from `events@lupfr.com` (a real mailbox; also the contact address shown in portal emails and pages) — the default Supabase mailer is heavily rate-limited. Invite-only (sign-ups off), 15-minute one-time links, spent only on a "Continue" POST (owner decisions, 2026-12-03). Built in step 2; see `docs/ARCHITECTURE.md` → "Client portal: auth".
 - Supabase Auth URL config: Site URL `https://lupfr.com`; redirect URLs `https://lupfr.com/**`, Vercel preview URLs, `http://localhost:3000/**`.
 - Pages: everything in the prototype. Seed only booked clients as client accounts (Phi Psi first); prospects stay admin-only.
 - Payments v1: payment instructions (Zelle/Venmo/ACH text from `payment_settings`) plus an optional `pay_url` per installment — a Stripe Payment Link or hosted invoice URL pasted by admin, shown as "Pay by card or bank". Admin marks paid manually.

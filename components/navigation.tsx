@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation"
 import { Menu, X } from "lucide-react"
 import { ScheduleCallCta } from "@/components/schedule-call-cta"
 import { BLOG_PUBLIC_ACCESS_ENABLED, CONTACT_PAGE_PATH } from "@/lib/site"
+import { PORTAL_LOGIN_PATH } from "@/lib/portal/paths"
 const HEADER_SCROLL_THRESHOLD_PX = 50
 const SECTION_SPY_OFFSET_PX = 120
 const SECTION_SPY_MIN_DELTA_PX = 96
@@ -357,6 +358,9 @@ export function Navigation() {
                 className="mt-1 px-8 py-4 btn-metallic-gold font-bold tracking-normal rounded-full inline-block text-center max-w-[min(100%,22rem)]"
               >
                 {bookLabel}
+              </Link>
+              <Link href={PORTAL_LOGIN_PATH} prefetch={false} onClick={closeMenu} data-mobile-client-login className="mt-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                Client login
               </Link>
             </nav>
           </div>

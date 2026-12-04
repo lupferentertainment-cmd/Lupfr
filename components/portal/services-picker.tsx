@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { removeServiceRequestAction, requestServiceAction } from "@/app/portal/(authed)/actions"
+import { removeServiceRequestAction, requestServiceAction } from "@/app/client/(authed)/actions"
 import { SubmitButton } from "@/components/portal/submit-button"
 import { SERVICE_CATEGORIES, TIER_LABEL } from "@/lib/portal/view-model"
 import { SERVICE_TIERS, type ClientServiceRequestRow, type ClientServiceRow, type ServiceTier } from "@/lib/portal/types"

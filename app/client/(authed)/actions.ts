@@ -21,7 +21,7 @@ async function rpc(fn: string, args: Record<string, unknown>) {
   return !error
 }
 
-const refresh = () => revalidatePath("/portal", "layout")
+const refresh = () => revalidatePath("/client", "layout")
 
 export async function toggleTodoAction(formData: FormData): Promise<void> {
   await getPortalContext()
@@ -66,8 +66,8 @@ export async function selectClientAction(formData: FormData): Promise<void> {
   const id = parseUuid(formData.get("client_id"))
   if (id && ctx.clients.some((c) => c.id === id)) {
     ;(await cookies()).set(PORTAL_CLIENT_COOKIE, id, {
-      path: "/portal", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60 * 24 * 180,
+      path: "/client", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60 * 24 * 180,
     })
   }
-  redirect("/portal")
+  redirect("/client")
 }

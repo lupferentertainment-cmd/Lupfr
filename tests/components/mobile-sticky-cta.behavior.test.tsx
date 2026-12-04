@@ -125,13 +125,13 @@ describe("MobileStickyCta", () => {
 
 describe("MobileStickyCta — not on admin or the client portal", () => {
   afterEach(() => { nav.pathname = "/" })
-  it.each(["/admin", "/admin/clients", "/portal", "/portal/login", "/portal/events"])("hidden on %s (own bottom tab bar)", (path) => {
+  it.each(["/admin", "/admin/clients", "/client", "/client/login", "/client/events"])("hidden on %s (own bottom tab bar)", (path) => {
     nav.pathname = path
     render(<MobileStickyCta />)
     expect(screen.queryByRole("link", { name: /Plan Your Event/i })).toBeNull()
   })
-  it("still shown on marketing pages like /portalx or /services", () => {
-    for (const path of ["/services", "/portalx"]) {
+  it("still shown on marketing pages like /clientx or /services", () => {
+    for (const path of ["/services", "/clientx"]) {
       nav.pathname = path
       const { unmount } = render(<MobileStickyCta />)
       expect(screen.getByRole("link", { name: /Plan Your Event/i })).toBeInTheDocument()

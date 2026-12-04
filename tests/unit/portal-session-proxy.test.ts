@@ -25,7 +25,7 @@ describe("refreshPortalSession", () => {
 
   it("makes no Supabase call for visitors without a portal session cookie, but still marks the response private + noindex", async () => {
     const { refreshPortalSession } = await import("@/lib/portal/session-proxy")
-    const res = await refreshPortalSession(new NextRequest("http://localhost:3000/portal/login"))
+    const res = await refreshPortalSession(new NextRequest("http://localhost:3000/client/login"))
     expect(ssr.createServerClient).not.toHaveBeenCalled()
     expect(res.headers.get("X-Robots-Tag")).toMatch(/noindex/)
     expect(res.headers.get("Cache-Control")).toBe("private, no-store")
@@ -44,7 +44,7 @@ describe("refreshPortalSession", () => {
       },
     }))
     const { refreshPortalSession } = await import("@/lib/portal/session-proxy")
-    const req = new NextRequest("http://localhost:3000/portal", {
+    const req = new NextRequest("http://localhost:3000/client", {
       headers: { cookie: "sb-fdkmdaroowygygbsxues-auth-token=old" },
     })
     const res = await refreshPortalSession(req)
@@ -62,14 +62,14 @@ describe("refreshPortalSession", () => {
       auth: { getClaims: async () => { o.cookies.setAll([{ name: "sb-fdkmdaroowygygbsxues-auth-token", value: "", options: {} }]); return {} } },
     }))
     const { refreshPortalSession } = await import("@/lib/portal/session-proxy")
-    const req = new NextRequest("http://localhost:3000/portal", { headers: { cookie: "sb-fdkmdaroowygygbsxues-auth-token=x" } })
+    const req = new NextRequest("http://localhost:3000/client", { headers: { cookie: "sb-fdkmdaroowygygbsxues-auth-token=x" } })
     expect((await refreshPortalSession(req)).headers.get("Cache-Control")).toBe("private, no-store")
   })
 
   it("survives a Supabase failure (the layout decides access)", async () => {
     ssr.createServerClient.mockImplementation(() => ({ auth: { getClaims: async () => { throw new Error("down") } } }))
     const { refreshPortalSession } = await import("@/lib/portal/session-proxy")
-    const req = new NextRequest("http://localhost:3000/portal", { headers: { cookie: "sb-fdkmdaroowygygbsxues-auth-token=x" } })
+    const req = new NextRequest("http://localhost:3000/client", { headers: { cookie: "sb-fdkmdaroowygygbsxues-auth-token=x" } })
     expect((await refreshPortalSession(req)).headers.get("X-Robots-Tag")).toMatch(/noindex/)
   })
 })

@@ -124,15 +124,15 @@ async function makeUser(label, clientIds) {
 async function signIn(ctx, email) {
   const data = must(await admin.auth.admin.generateLink({ type: "magiclink", email }), "generateLink")
   const page = await ctx.newPage()
-  await page.goto(`${BASE}/portal/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=email`)
+  await page.goto(`${BASE}/client/auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=email`)
   await page.getByRole("button", { name: /continue to portal/i }).click()
-  await page.waitForURL(/\/portal$/)
+  await page.waitForURL(/\/client$/)
   return page
 }
 
 const PAGES = [
-  ["overview", "/portal"], ["events", "/portal/events"], ["todos", "/portal/todos"],
-  ["documents", "/portal/documents"], ["payments", "/portal/payments"], ["messages", "/portal/messages"],
+  ["overview", "/client"], ["events", "/client/events"], ["todos", "/client/todos"],
+  ["documents", "/client/documents"], ["payments", "/client/payments"], ["messages", "/client/messages"],
 ]
 
 /** Raw server HTML (includes the RSC flight payload) + hydrated DOM text/HTML. */
@@ -178,7 +178,7 @@ try {
 
   // 2. Phase pill is client-facing; A's booked event = Confirmed, discovery event = Planning.
   {
-    const g = await grab(page, "/portal")
+    const g = await grab(page, "/client")
     const phase = (await page.locator("[data-portal-phase]").first().innerText()).trim()
     check("overview: phase pill client-facing", ["PLANNING", "CONFIRMED", "EVENT WEEK", "WRAPPED"].includes(phase.toUpperCase()), phase)
     check("overview: booked event shows Confirmed", phase.toUpperCase() === "CONFIRMED", phase)
@@ -191,17 +191,17 @@ try {
     check("overview: next move = client to-do", (await page.locator("[data-portal-next]").innerText()).includes("Send final guest list"))
     check("overview: LUPFR note shown", g.text.includes("Venue is locked in"))
     check("overview: tracker 8 steps", (await page.locator("[data-portal-tracker] li").count()) === 8)
-    const ev2 = await grab(page, `/portal/events?event=${A.event2.id}`)
+    const ev2 = await grab(page, `/client/events?event=${A.event2.id}`)
     check("events: second event via tab", ev2.text.toUpperCase().includes("SPRING ROOFTOP LAUNCH"))
     check("events: discovery event shows Planning", (await page.locator("[data-portal-phase]").first().innerText()).trim().toUpperCase() === "PLANNING")
     assertNever("events?event=2", [ev2.raw, ev2.dom])
-    const other = await grab(page, `/portal/events?event=${B.event.id}`)
+    const other = await grab(page, `/client/events?event=${B.event.id}`)
     check("events: other client's event id ignored", !other.raw.includes(B_MARK) && other.text.toUpperCase().includes("HARBOR LIGHTS GALA"))
   }
 
   // 3. To-dos: labels only for LUPFR items; tick a client to-do.
   {
-    const g = await grab(page, "/portal/todos")
+    const g = await grab(page, "/client/todos")
     check("todos: LUPFR label shown", g.text.includes("Confirm venue walkthrough"))
     check("todos: unlabeled LUPFR to-do hidden", (await page.locator('[data-portal-todos="ours"] .row').count()) === 1)
     await page.locator(`[data-portal-todo-toggle="${A.todo.id}"]`).click()
@@ -216,7 +216,7 @@ try {
 
   // 4. Documents: no internal, unsafe link not clickable, signature pill.
   {
-    const g = await grab(page, "/portal/documents")
+    const g = await grab(page, "/client/documents")
     check("documents: agreement + 2 shared", (await page.locator("[data-portal-doc]").count()) === 3)
     check("documents: needs-signature pill", g.text.toUpperCase().includes("NEEDS YOUR SIGNATURE"))
     check("documents: javascript: link not rendered as a link", (await page.locator('a[href^="javascript:"]').count()) === 0)
@@ -225,14 +225,14 @@ try {
 
   // 5. Payments: totals.
   {
-    const g = await grab(page, "/portal/payments")
+    const g = await grab(page, "/client/payments")
     check("payments: paid $3,000 of $10,000", g.text.includes("$3,000") && g.text.includes("$10,000"))
     check("payments: remaining $7,000", g.text.includes("$7,000"))
   }
 
   // 6. Messages: post one.
   {
-    await grab(page, "/portal/messages")
+    await grab(page, "/client/messages")
     const text = `Can we add a photo booth? ${tag}`
     await page.locator("[data-portal-message-form] textarea").fill(text)
     await page.getByRole("button", { name: /post/i }).click()
@@ -245,7 +245,7 @@ try {
 
   // 7. Services: request + remove (first core service).
   {
-    await grab(page, "/portal")
+    await grab(page, "/client")
     await page.locator(`[data-portal-service-request="${firstCore.id}"]`).click()
     await page.locator(`[data-portal-service-remove="${firstCore.id}"]`).waitFor({ timeout: 15000 })
     const live = must(await admin.from("service_requests").select("id, status, tier").eq("event_id", A.event.id).eq("service_id", firstCore.id), "sr")
@@ -259,10 +259,10 @@ try {
   // 8. Hidden prices never reach the page.
   {
     prevShowPrices = must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "settings").show_prices
-    const shown = await grab(page, "/portal")
+    const shown = await grab(page, "/client")
     check("prices: visible when enabled", priceLabels.some((p) => shown.raw.includes(p)))
     must(await admin.from("portal_settings").update({ show_prices: false }).eq("id", true), "hide prices")
-    const hidden = await grab(page, "/portal")
+    const hidden = await grab(page, "/client")
     check("prices: none in HTML/RSC when hidden", !priceLabels.some((p) => hidden.raw.includes(p) || hidden.dom.includes(p)))
     check("prices: copy says producer will quote", hidden.text.includes("Your producer will quote each one."))
     must(await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true), "restore prices")
@@ -321,7 +321,7 @@ try {
     }, B.client.id)
     await p.getByRole("button", { name: "Switch" }).click()
     await p.waitForLoadState("networkidle")
-    const raw = await (await p.goto(`${BASE}/portal`)).text()
+    const raw = await (await p.goto(`${BASE}/client`)).text()
     check("switcher: foreign client id ignored", !raw.includes(B_MARK))
     await mctx.close()
   }

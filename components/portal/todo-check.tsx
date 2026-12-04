@@ -1,4 +1,4 @@
-import { toggleTodoAction } from "@/app/portal/(authed)/actions"
+import { toggleTodoAction } from "@/app/client/(authed)/actions"
 import { SubmitButton } from "@/components/portal/submit-button"
 
 /** Client-owned to-do checkbox: a tiny form posting to the toggle RPC. */

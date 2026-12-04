@@ -60,7 +60,7 @@ export default async function PortalOverviewPage() {
           {event.guests ? <span>{event.guests} guests</span> : null}
         </div>
         <div className="hacts">
-          <Link className="btn pri" href="/portal/events">Event details →</Link>
+          <Link className="btn pri" href="/client/events">Event details →</Link>
           {ticket ? <CopyLinkButton url={ticket} label="Share tickets" /> : null}
         </div>
       </section>
@@ -132,7 +132,7 @@ export default async function PortalOverviewPage() {
             <p style={{ margin: "0 0 16px", color: "var(--mute)" }}>
               {note ? `“${note.text}”` : "Share an idea, ask a question, or let us know what matters most."}
             </p>
-            <Link className="btn" href="/portal/messages" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
+            <Link className="btn" href="/client/messages" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
               Open conversation →
             </Link>
           </div>

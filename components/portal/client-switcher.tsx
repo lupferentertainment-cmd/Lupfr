@@ -1,4 +1,4 @@
-import { selectClientAction } from "@/app/portal/(authed)/actions"
+import { selectClientAction } from "@/app/client/(authed)/actions"
 import type { ClientNameRow } from "@/lib/portal/types"
 
 /** Only rendered for members of more than one client. Plain form: works without JS. */

@@ -380,9 +380,9 @@ try {
     const cctx = await browser.newContext()
     const link = must(await admin.auth.admin.generateLink({ type: "magiclink", email: existingEmail }), "link")
     const cp = await cctx.newPage()
-    await cp.goto(`${BASE}/portal/auth/confirm?token_hash=${encodeURIComponent(link.properties.hashed_token)}&type=email`)
+    await cp.goto(`${BASE}/client/auth/confirm?token_hash=${encodeURIComponent(link.properties.hashed_token)}&type=email`)
     await cp.getByRole("button", { name: /continue to portal/i }).click()
-    await cp.waitForURL(/\/portal$/)
+    await cp.waitForURL(/\/client$/)
     const portalCookies = (await cctx.cookies()).map((c) => `${c.name}=${c.value}`).join("; ")
     await fetch(req.url(), { method: "POST", headers: { ...headers, cookie: portalCookies }, body })
     await sleep(500)
@@ -391,7 +391,7 @@ try {
     check("portal client cookie gives no /admin access", /\/admin\/login/.test(cp.url()), cp.url())
 
     // ---------------------------------------------------------------- 9. the client's view
-    const pages = ["/portal", "/portal/events", "/portal/todos", "/portal/documents", "/portal/payments", "/portal/messages"]
+    const pages = ["/client", "/client/events", "/client/todos", "/client/documents", "/client/payments", "/client/messages"]
     let allText = ""
     for (const path of pages) {
       const r = await cp.goto(`${BASE}${path}`)

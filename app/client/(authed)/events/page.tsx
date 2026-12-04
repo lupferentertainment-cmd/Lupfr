@@ -36,7 +36,7 @@ export default async function PortalEventsPage({ searchParams }: { searchParams:
         // Not a <nav>: portal.css turns every nav into the phone bottom tab bar.
         <div className="tabs" role="navigation" aria-label="Your events" data-portal-event-tabs>
           {events.map((e) => (
-            <Link key={e.id} href={`/portal/events?event=${e.id}`} className={`chip${e.id === event.id ? " on" : ""}`} aria-current={e.id === event.id ? "page" : undefined} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
+            <Link key={e.id} href={`/client/events?event=${e.id}`} className={`chip${e.id === event.id ? " on" : ""}`} aria-current={e.id === event.id ? "page" : undefined} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
               {e.name}
             </Link>
           ))}
