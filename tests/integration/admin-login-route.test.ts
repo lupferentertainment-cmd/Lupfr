@@ -11,6 +11,8 @@ describe("POST /admin/api/login", () => {
     process.env.ADMIN_PASSWORD = FIXTURE_PASSWORD
     process.env.ADMIN_SESSION_SECRET = FIXTURE_SECRET
     process.env.ADMIN_USERNAME = "will@lupfr.com"
+    // Vercel builds run tests with the deployment env; 2FA is opted in per test.
+    delete process.env.ADMIN_TOTP_SECRET
   })
 
   afterEach(() => {
