@@ -14,6 +14,9 @@
  *   - direct writes are denied; RPCs reject other clients' ids
  *   - Storage bucket client-docs is not readable/writable by clients
  *   - signed-out anon sees nothing
+ *   - Stripe payments (0005): installments / activity / payment summary only via client views, own event
+ *     only; void rows, admin-only activity, Stripe ids, method, livemode, contract path and
+ *     stripe_customer_id never reach a client; overdue + balance are derived correctly
  * Everything created is deleted at the end (also on failure).
  *
  * Env (from .env.local): PORTAL_SUPABASE_URL, NEXT_PUBLIC_PORTAL_SUPABASE_ANON_KEY,
@@ -53,7 +56,8 @@ const must = (res, what) => {
 }
 const leaks = (value) => JSON.stringify(value ?? null).includes(SECRET)
 
-const created = { users: [], clients: [], storage: [] }
+const created = { users: [], clients: [], storage: [], stripeEvents: [] }
+const SAFE_ACTIVITY = ["contract.sent", "contract.signed", "invoice.sent", "payment.received", "payment.refunded", "event.update"]
 
 async function makeFixture(label) {
   const [client] = must(await admin.from("clients").insert({ name: `${tag} ${label}`, type: "RLS test" }).select(), "insert client")
@@ -87,6 +91,41 @@ async function makeFixture(label) {
   must(await admin.from("update_queue").insert({ client_id: client.id, source: "gmail", summary: `${SECRET} queue` }), "insert update_queue")
   must(await admin.from("audit_log").insert({ actor: "admin:test", action: "fixture", table_name: "clients", row_id: client.id, after: { secret: SECRET } }), "insert audit_log")
   must(await admin.from("service_requests").insert({ event_id: event.id, service_id: "production", tier: "starter" }), "insert service_request")
+  // Stripe payments (0005). Amounts chosen so the derived summary is unambiguous.
+  must(await admin.from("clients").update({ stripe_customer_id: `cus_${SECRET}_${label}` }).eq("id", client.id), "set stripe customer")
+  must(
+    await admin.from("events").update({
+      contract_status: "signed", signed_at: new Date().toISOString(), signed_contract_path: `${client.id}/agreement/${SECRET}.pdf`,
+    }).eq("id", event.id),
+    "sign contract"
+  )
+  must(
+    await admin.from("payment_installments").insert([
+      { event_id: event.id, label: `${label} overdue`, amount_cents: 10000, due_date: "2020-01-01", status: "scheduled", method: "stripe" },
+      {
+        event_id: event.id, label: `${label} invoiced`, amount_cents: 20000, due_date: "2099-01-01", status: "invoiced", method: "stripe",
+        stripe_invoice_id: `in_${SECRET}_${label}`, livemode: false, hosted_invoice_url: `https://invoice.stripe.com/i/${label}`,
+      },
+      {
+        event_id: event.id, label: `${label} paid`, amount_cents: 30000, due_date: "2021-01-01", status: "paid", method: "zelle",
+        amount_paid_cents: 30000, paid_at: new Date().toISOString(), invoice_pdf_url: `https://pay.stripe.com/receipt/${label}`,
+      },
+      { event_id: event.id, label: `${SECRET} void`, amount_cents: 40000, due_date: "2020-01-01", status: "void", method: "stripe" },
+    ]),
+    "insert installments"
+  )
+  must(
+    await admin.from("activity_log").insert([
+      { event_id: event.id, actor: "system", type: "payment.received", message: `Payment received: ${label} paid` },
+      { event_id: event.id, actor: "admin", type: "contract.signed", message: `${label} contract signed` },
+      { event_id: event.id, actor: "system", type: "payment.failed", message: `${SECRET} card declined` },
+      { event_id: event.id, actor: "admin", type: "admin.note", message: `${SECRET} margin note` },
+    ]),
+    "insert activity"
+  )
+  const evtId = `evt_${tag}_${label}`
+  must(await admin.from("stripe_events").insert({ id: evtId, type: "invoice.paid", livemode: false }), "insert stripe_event")
+  created.stripeEvents.push(evtId)
   const storagePath = `${client.id}/shared/${tag}.txt`
   must(await admin.storage.from("client-docs").upload(storagePath, new Blob([SECRET], { type: "text/plain" })), "upload storage")
   created.storage.push(storagePath)
@@ -171,6 +210,57 @@ async function assertClientView(name, sb, me, other, userId) {
   const ps = await rows(sb, "portal_settings")
   check(`${name}: portal_settings readable`, ps.length === 1)
 
+  // Stripe payments (0005)
+  for (const table of ["payment_installments", "activity_log", "stripe_events", "event_payment_summary"]) {
+    const res = await sb.from(table).select("*").limit(5)
+    check(`${name}: ${table} unreachable`, Boolean(res.error) || (res.data ?? []).length === 0, res.error ? "" : `${res.data.length} rows`)
+  }
+  const custId = await sb.from("clients").select("stripe_customer_id")
+  check(`${name}: clients.stripe_customer_id not readable`, Boolean(custId.error), "column readable")
+  const inst = await rows(sb, "client_installments")
+  check(`${name}: client_installments own event only`, inst.length === 3 && inst.every((i) => i.event_id === me.event.id), `${inst.length}`)
+  check(`${name}: client_installments hides void + secrets`, !leaks(inst))
+  check(
+    `${name}: client_installments has no stripe id/method/livemode`,
+    inst.every((i) => !("stripe_invoice_id" in i) && !("method" in i) && !("livemode" in i) && !("hosted_invoice_url" in i))
+  )
+  const byLabel = Object.fromEntries(inst.map((i) => [i.label.split(" ")[1], i]))
+  check(`${name}: past-due scheduled → overdue`, byLabel.overdue?.display_status === "overdue", byLabel.overdue?.display_status)
+  check(`${name}: invoiced shows Pay now URL`, byLabel.invoiced?.display_status === "invoiced" && byLabel.invoiced?.pay_url?.startsWith("https://invoice.stripe.com/"))
+  check(`${name}: paid shows receipt, no Pay now`, byLabel.paid?.display_status === "paid" && byLabel.paid?.receipt_url && !byLabel.paid?.pay_url)
+  check(`${name}: unpaid rows have no receipt`, !byLabel.overdue?.receipt_url && !byLabel.invoiced?.receipt_url)
+  const act = await rows(sb, "client_activity")
+  check(`${name}: client_activity own + client-safe only`, act.length === 2 && act.every((a) => a.event_id === me.event.id && SAFE_ACTIVITY.includes(a.type)), act.map((a) => a.type).join(","))
+  check(`${name}: client_activity no admin-only text`, !leaks(act))
+  const sum = await rows(sb, "client_payment_summary")
+  const s0 = sum[0] ?? {}
+  check(`${name}: client_payment_summary one own row`, sum.length === 1 && s0.event_id === me.event.id)
+  check(
+    `${name}: summary derived (contracted/paid/balance/next/overdue)`,
+    Number(s0.total_contracted_cents) === 60000 && Number(s0.total_paid_cents) === 30000 && Number(s0.balance_cents) === 30000 &&
+      s0.next_due_date === "2020-01-01" && Number(s0.next_due_amount_cents) === 10000 && s0.has_overdue === true && s0.installment_count === 3,
+    JSON.stringify(s0)
+  )
+  check(`${name}: summary has no client_id/secret`, !("client_id" in s0) && !leaks(sum))
+  check(`${name}: client_events contract signed, path hidden`, cev[0]?.contract_status === "signed" && cev[0]?.has_signed_contract === true && !("signed_contract_path" in cev[0]))
+  for (const view of ["client_installments", "client_activity", "client_payment_summary"]) {
+    const r = await sb.from(view).select("event_id").eq("event_id", other.event.id)
+    check(`${name}: ${view} filtered to other event empty`, !r.error && r.data.length === 0)
+  }
+  const payWrites = [
+    sb.from("payment_installments").insert({ event_id: me.event.id, label: "spoof", amount_cents: 1 }),
+    sb.from("payment_installments").update({ status: "paid" }).eq("event_id", me.event.id).select(),
+    sb.from("client_installments").update({ label: "spoof" }).eq("event_id", me.event.id).select(),
+    sb.from("activity_log").insert({ event_id: me.event.id, actor: "client", type: "event.update", message: "spoof" }),
+    sb.from("stripe_events").insert({ id: `evt_spoof_${tag}`, type: "invoice.paid", livemode: false }),
+    sb.from("clients").update({ stripe_customer_id: "cus_spoof" }).eq("id", own).select(),
+  ]
+  for (const [i, res] of (await Promise.all(payWrites)).entries()) {
+    check(`${name}: payments write #${i} denied`, Boolean(res.error) || (res.data ?? []).length === 0)
+  }
+  const stillOpen = must(await admin.from("payment_installments").select("status").eq("event_id", me.event.id).eq("status", "paid"), "reread installments")
+  check(`${name}: installment statuses unchanged`, stillOpen.length === 1)
+
   // Direct filters for the other client's ids return nothing.
   for (const [table, col] of [["client_events", "client_id"], ["payments", "client_id"], ["messages", "client_id"], ["documents", "client_id"], ["client_todos", "client_id"]]) {
     const r = await sb.from(table).select(col).eq(col, theirs)
@@ -246,6 +336,8 @@ async function assertAnonSeesNothing() {
     "profiles", "clients", "client_members", "events", "event_private", "todos", "payments", "payment_settings",
     "messages", "documents", "services", "service_requests", "portal_settings", "update_queue", "audit_log",
     "client_todos", "client_services", "client_events",
+    "payment_installments", "stripe_events", "activity_log", "event_payment_summary",
+    "client_installments", "client_activity", "client_payment_summary",
   ]
   for (const table of tables) {
     const res = await anon.from(table).select("*").limit(1)
@@ -261,6 +353,7 @@ async function assertAnonSeesNothing() {
 }
 
 async function cleanup() {
+  for (const id of created.stripeEvents) await admin.from("stripe_events").delete().eq("id", id)
   if (created.storage.length) await admin.storage.from("client-docs").remove(created.storage)
   for (const id of created.clients) await admin.from("clients").delete().eq("id", id)
   for (const id of created.users) await admin.auth.admin.deleteUser(id)

@@ -110,12 +110,7 @@ export type PaymentRow = {
 
 export type PaymentSettingsRow = {
   id: true
-  bank_name: string | null
-  account_name: string | null
-  routing_ach: string | null
-  routing_wire: string | null
-  account_number: string | null
-  swift: string | null
+  // No bank data anywhere (owner rule, 2026-12-05): bank columns were dropped in 0005.
   zelle: string | null
   zelle_name: string | null
   venmo: string | null
@@ -234,3 +229,78 @@ export type ClientDocumentRow = Pick<
   DocumentRow, "id" | "client_id" | "event_id" | "category" | "name" | "kind" | "status" | "link" | "created_by_role" | "created_at"
 >
 export type ClientServiceRequestRow = Pick<ServiceRequestRow, "id" | "event_id" | "service_id" | "tier" | "status" | "created_at">
+
+// ---------------------------------------------------------------------------
+// Stripe payments + event status (migration 0005, 2026-12-05). The SQL is authoritative.
+// ---------------------------------------------------------------------------
+export const INSTALLMENT_STATUSES = ["scheduled", "invoiced", "paid", "void", "refunded"] as const
+export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number]
+/** Client-facing status: stored status, or "overdue" (derived in SQL — never stored). */
+export type InstallmentDisplayStatus = Exclude<InstallmentStatus, "void"> | "overdue"
+export const PAYMENT_METHODS = ["stripe", "check", "zelle", "other"] as const
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
+export const CONTRACT_STATUSES = ["draft", "sent", "signed"] as const
+export type ContractStatus = (typeof CONTRACT_STATUSES)[number]
+export const ACTIVITY_ACTORS = ["system", "admin", "client"] as const
+export const CLIENT_SAFE_ACTIVITY_TYPES = [
+  "contract.sent", "contract.signed", "invoice.sent", "payment.received", "payment.refunded", "event.update",
+] as const
+export const ADMIN_ONLY_ACTIVITY_TYPES = [
+  "payment.failed", "payment.partial_refund", "invoice.voided", "installment.changed", "admin.note",
+] as const
+export type ActivityType = (typeof CLIENT_SAFE_ACTIVITY_TYPES)[number] | (typeof ADMIN_ONLY_ACTIVITY_TYPES)[number]
+
+/** Admin row (service role). */
+export type PaymentInstallmentRow = {
+  id: string
+  event_id: string
+  label: string
+  amount_cents: number
+  due_date: string | null
+  status: InstallmentStatus
+  method: PaymentMethod
+  stripe_invoice_id: string | null
+  hosted_invoice_url: string | null
+  invoice_pdf_url: string | null
+  paid_at: string | null
+  amount_paid_cents: number | null
+  livemode: boolean | null
+  created_at: string
+  updated_at: string
+}
+
+/** public.client_installments — no Stripe ids, method, livemode; void rows excluded. */
+export type ClientInstallmentRow = {
+  id: string
+  event_id: string
+  label: string
+  amount_cents: number
+  due_date: string | null
+  display_status: InstallmentDisplayStatus
+  pay_url: string | null
+  receipt_url: string | null
+  paid_at: string | null
+  amount_paid_cents: number | null
+  updated_at: string
+}
+
+export type ActivityRow = {
+  id: string
+  event_id: string
+  actor: (typeof ACTIVITY_ACTORS)[number]
+  type: ActivityType
+  message: string
+  created_at: string
+}
+
+/** public.client_payment_summary (event_payment_summary adds client_id, admin only). */
+export type PaymentSummaryRow = {
+  event_id: string
+  total_contracted_cents: number
+  total_paid_cents: number
+  balance_cents: number
+  next_due_date: string | null
+  next_due_amount_cents: number | null
+  has_overdue: boolean
+  installment_count: number
+}

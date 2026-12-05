@@ -43,6 +43,8 @@ Shared event-card depth and sheen are CSS-only (`.event-card-depth`, reduced-mot
   - `0001_portal_schema.sql`: tables
   - `0002_portal_rls.sql`: RLS, grants, views and RPCs
   - `0003_portal_storage.sql`: the private `client-docs` bucket
+  - `0004_portal_client_events.sql`: clients read events only through `client_events`
+  - `0005_stripe_payments.sql`: Stripe payments + event status (see below)
 
   `scripts/portal-db.mjs` applies them and records each one in `portal_private.schema_migrations`.
 - **Row types.** `lib/portal/types.ts`. The SQL is authoritative.
@@ -62,6 +64,13 @@ Shared event-card depth and sheen are CSS-only (`.event-card-depth`, reduced-mot
 - **Portal admin (step 4).** Uses a portal service-role client server-side, behind the existing `/admin` session check (see "Client portal: admin"). Admin is not a Supabase Auth user, so LUPFR-authored messages carry `author_role='lupfr'` and a null `author_id`.
 
 **Seeds.** The real-leads seed (`supabase/seed/*.local.sql`) and `docs/portal/prototype.html` contain third-party PII and are gitignored. The committed `supabase/seed/portal_catalog.sql` holds only the #RS-002 services catalogue and empty settings rows. Payment details are entered in `/admin`, never in code.
+
+**Client portal: Stripe payments + event status (data model, migration 0005, 2026-12-05).** Spec: `docs/portal/PORTAL_SPEC.md` → "Stripe payments". Scope rule: event status, contract value, payment schedule and Stripe payment status only; no bank data, vendor costs or margins anywhere (the `payment_settings` bank columns were dropped).
+- **Tables (RLS on, no client grants or policies):** `payment_installments` (per event: label, `amount_cents`, `due_date`, status `scheduled|invoiced|paid|void|refunded`, method `stripe|check|zelle|other`, Stripe invoice id + hosted/PDF URLs, `paid_at`, `amount_paid_cents`, `livemode`), `stripe_events` (Stripe event id PK: webhook idempotency), `activity_log` (event timeline; actor `system|admin|client`; fixed type list; entries can't be edited). `clients.stripe_customer_id` is outside the clients' `(id, name)` column grant. `events` gains `contract_status` (`draft|sent|signed`), `signed_at` and `signed_contract_path` (must be under `{client_id}/agreement/` in `client-docs`).
+- **Derived, never stored:** overdue = `scheduled|invoiced` AND `due_date` before today (Pacific). `event_payment_summary` (admin/service role) gives per event: total contracted (non-void, non-refunded), total paid, balance, next due date + amount, `has_overdue`.
+- **Client views** (filtered by `portal_private.my_event_ids()`, `security_barrier`): `client_installments` (no void rows; `display_status` incl. overdue; `pay_url` only when invoiced, `receipt_url` only when paid/refunded; no Stripe ids, method or livemode), `client_activity` (client-safe types only, from `portal_private.client_safe_activity_types()`), `client_payment_summary`, and `client_events` + `contract_status`, `signed_at`, `has_signed_contract` (never the storage path; downloads go through a server-minted signed URL).
+- **Admin and the Stripe webhook** use the portal service role server-side only. **Legacy `payments`** (per client) stays until a post-promotion migration re-syncs and drops it; its 3 rows were copied into `payment_installments` with the same ids.
+- **Shared database:** Production and Preview use the same portal project, so migrations must be additive until promotion and test-mode Stripe data must go on a throwaway client/event (deleted after). A separate Preview project is planned.
 
 **Client portal URL: `/client` (renamed from `/portal`, 2026-12-03).** Routes live in `app/client/`; URL constants in `lib/portal/redirect.ts` and `lib/portal/paths.ts` (`PORTAL_LOGIN_PATH` = `/client/login`, shared by the footer and both mobile menus). `next.config.mjs` `redirects()` sends `/portal` and `/portal/:path*` to `/client…` permanently (308, query kept), so magic links already in inboxes (`/portal/auth/confirm?token_hash=…`) and old bookmarks keep working. The `portal_client` selection cookie is scoped to `/client`; the Supabase session cookie is path `/` and unaffected. `robots.txt` disallows `/client` and `/portal`. Internal module and env names keep the "portal" name (`lib/portal`, `components/portal`, `PORTAL_*`).
 

@@ -76,6 +76,7 @@ The retired SEA//SIDE landing (`components/seaside/**`) and generated JSON under
   - direct writes are denied, and RPCs reject the other client's ids
   - `client-docs` storage access is denied
   - signed-out anon sees nothing
+  - Stripe payments (0005): installments, activity and payment summary reach a client only through the client views and only for their own event; void rows, admin-only activity, Stripe ids, method, livemode, the contract path and `stripe_customer_id` never leak; overdue and the balance are derived correctly; client writes to the new tables are denied
 
   It deletes everything it created.
 - `tests/unit/portal-auth.test.ts` – portal auth (step 2): magic-link request is invite-only and answers identically for unknown emails (no email in logs); per-email and per-IP rate limits; trusted-origin rules for `emailRedirectTo` (preview hosts only when `VERCEL_ENV=preview`); OTP type / token-hash parsing; same-origin POST guard; portal env refuses any non-portal project URL; static contracts (proxy only refreshes sessions in the `/client` branch after `/docs` blocking, the gate uses `getUser()` never `getSession()`, confirm GET never verifies, no service-role key in portal pages, marketing chrome suppressed, robots disallows `/client` for every agent).

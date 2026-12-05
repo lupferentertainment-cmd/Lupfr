@@ -30,7 +30,7 @@ Reference prototype: `docs/portal/prototype.html` (open in a browser; "Client vi
 - `event_private` (event_id PK, value numeric null, value_note, contact, owner, status, next_action) — admin only
 - `todos` (id, client_id, event_id null, title, client_label null, due date null, owner: 'client'|'lupfr', done bool). Clients see their own to-dos plus LUPFR to-dos that have a `client_label` (shown instead of the internal title); LUPFR to-dos without one stay internal. Never send the internal title to the client
 - `payments` (id, client_id, label, amount, due date null, paid bool, paid_via text null, pay_url text null, stripe_invoice_id null)
-- `payment_settings` (single row: ACH/wire, Zelle, Venmo, check fields, memo, note) — signed-in read, admin write
+- `payment_settings` (single row: Zelle, Venmo, check mailing, memo, note) — signed-in read, admin write. **No bank data** (bank/ACH/wire columns dropped in 0005, owner 2026-12-05).
 - `messages` (id, client_id, author_id, text, created_at)
 - `documents` (id, client_id, event_id null, category: 'agreement'|'shared'|'internal', kind, status null ('draft'|'awaiting_signature'|'signed' — agreements only), link null, drive_file_id null, created_by, created_at, esign_request_id null). RLS: clients can never select category='internal' (venue agreements, vendor/talent contracts, quotes — these show LUPFR's costs)
 - `services` (id, category, name, subtitle, tiers jsonb: [{tier:'starter'|'elevated'|'premium', price_label, description}]) — seeded from the prototype's SERVICES (source: LUPFR Indicative Service Pricing #RS-002, valid through Mar 31, 2027); admin-editable
@@ -52,7 +52,7 @@ Only booked clients go into the portal. Prospects and the sales pipeline can be 
 - Seed: the deals in the prototype's `seed()` (real LUPFR leads).
 
 ## Build phases
-1. Schema + RLS + seed; auth + route guards; `/admin` portal pages; `/client` client pages; uploads; payment instructions (manual Zelle/Venmo/ACH text). Ship this first.
+1. Schema + RLS + seed; auth + route guards; `/admin` portal pages; `/client` client pages; uploads; payment instructions (manual Zelle/Venmo/check text). Ship this first.
 2. Stripe Invoicing (card + ACH): create invoice from a payment row, hosted invoice link on "Pay now", webhook `invoice.paid` → mark paid. E-signature (Dropbox Sign or PandaDoc): send proposal from a document row, webhook on completion → mark "Proposal signed" done. Verify webhook signatures.
 3. AI update queue: a scheduled Claude task reads Gmail/Drive/Calendar and inserts `update_queue` rows only (never edits records directly). Will approves in `/admin`.
 
@@ -74,7 +74,24 @@ Only booked clients go into the portal. Prospects and the sales pipeline can be 
 - Auth: magic-link login (Supabase), `/client` for client members, portal admin inside existing `/admin`. Supabase Auth emails sent through Resend SMTP using a dedicated send-only Resend key (not `RESEND_API_KEY`) from `events@lupfr.com` (a real mailbox; also the contact address shown in portal emails and pages) — the default Supabase mailer is heavily rate-limited. Invite-only (sign-ups off), 15-minute one-time links, spent only on a "Continue" POST (owner decisions, 2026-12-03). Built in step 2; see `docs/ARCHITECTURE.md` → "Client portal: auth".
 - Supabase Auth URL config: Site URL `https://lupfr.com`; redirect URLs `https://lupfr.com/**`, Vercel preview URLs, `http://localhost:3000/**`.
 - Pages: everything in the prototype. Seed only booked clients as client accounts (Phi Psi first); prospects stay admin-only.
-- Payments v1: payment instructions (Zelle/Venmo/ACH text from `payment_settings`) plus an optional `pay_url` per installment — a Stripe Payment Link or hosted invoice URL pasted by admin, shown as "Pay by card or bank". Admin marks paid manually.
+- Payments v1: payment instructions (Zelle/Venmo/check text from `payment_settings`) plus an optional `pay_url` per installment — a Stripe Payment Link or hosted invoice URL pasted by admin, shown as "Pay by card or bank". Admin marks paid manually.
 - Documents v1: Supabase Storage as above.
 - Deploy with the repo's existing flow (`ship:dev` preview → `promote:prod`); add env vars in Vercel for Preview and Production.
 - Out of v1: Stripe webhooks/auto-mark-paid, e-signature, Google Drive mirror, AI update queue.
+
+## Stripe payments + event status (2026-12-05)
+
+Owner build spec (phases 1–5). Scope rule: the portal holds **event status, contract value, payment schedule and
+Stripe payment status only** — no vendor costs, margins, venue agreements, bank data or business/personal financials
+(not in tables, UI or logs). Clients only ever read their own events; admin is the owner only; `STRIPE_SECRET_KEY`,
+`STRIPE_WEBHOOK_SECRET` and `PORTAL_SUPABASE_SERVICE_ROLE_KEY` stay server-side (never `NEXT_PUBLIC_`).
+
+- **Phase 1 — data model (migration `0005_stripe_payments.sql`, applied 2026-12-05).** `payment_installments` (per
+  event; the spec's `deal_id` is `event_id`), `clients.stripe_customer_id`, `stripe_events` (webhook idempotency),
+  `activity_log` (timeline; client-safe types only reach clients), `events.contract_status/signed_at/signed_contract_path`.
+  Overdue (unpaid AND due before today, Pacific) and the per-event totals are derived in views, never stored.
+  `livemode` is stored so test-mode and live Stripe data can't be confused (Production and Preview share this database).
+- **Phase 2** admin installment editor / Send invoice / mark paid / void / contract upload / badges.
+  **Phase 3** `/api/stripe/webhook`. **Phase 4** client payments + timeline. **Phase 5** test mode + RLS leak test.
+- **Later:** drop the legacy per-client `payments` table (after promotion, re-syncing rows first); a separate
+  Supabase project for Preview; email-driven suggested updates; e-sign webhooks.

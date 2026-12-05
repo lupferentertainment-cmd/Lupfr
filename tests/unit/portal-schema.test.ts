@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { PLANNING_STEPS, PORTAL_BRANDS, SALES_STAGES, SERVICE_TIERS } from "@/lib/portal/types"
+import {
+  ACTIVITY_ACTORS, ADMIN_ONLY_ACTIVITY_TYPES, CLIENT_SAFE_ACTIVITY_TYPES, CONTRACT_STATUSES, INSTALLMENT_STATUSES,
+  PAYMENT_METHODS, PLANNING_STEPS, PORTAL_BRANDS, SALES_STAGES, SERVICE_TIERS,
+} from "@/lib/portal/types"
 
 const root = path.resolve(__dirname, "../..")
 const migrationsDir = path.join(root, "supabase/migrations")
@@ -94,6 +97,67 @@ describe("portal migrations (static guards)", () => {
     expect(sql).toContain("grant select (id, name) on public.clients to authenticated")
     // service_requests policy no longer reads events as the caller
     expect(sql).toContain("using (event_id in (select portal_private.my_event_ids()))")
+  })
+
+  describe("0005: Stripe payments + event status", () => {
+    const sql = readSql("0005_stripe_payments.sql")
+    const view = (name: string) => {
+      const start = sql.indexOf(`view public.${name}`)
+      return sql.slice(start, sql.indexOf(";", start))
+    }
+
+    it("is additive: never drops a table, view or the legacy payments data", () => {
+      expect(sql).not.toMatch(/drop (table|view|schema)/i)
+      expect(sql).not.toMatch(/(delete from|truncate|update)\s+public\.payments\b/i)
+      expect(sql).not.toMatch(/alter table public\.payments\b/i)
+    })
+
+    it("drops every bank column from payment_settings and stores no bank data anywhere", () => {
+      for (const col of ["bank_name", "account_name", "routing_ach", "routing_wire", "account_number", "swift"]) {
+        expect(sql).toContain(`drop column ${col}`)
+      }
+      expect(sql).not.toMatch(/\b(routing|iban|swift|account_number|bank_)\w*\s+text/i)
+      expect(sql).not.toMatch(/\b(cost|margin|vendor)\w*\s+(text|numeric|bigint|int)/i)
+    })
+
+    it("locks the new tables: RLS on, nothing granted to clients", () => {
+      for (const t of ["payment_installments", "stripe_events", "activity_log"]) {
+        expect(sql).toContain(`alter table public.${t} enable row level security`)
+        expect(sql).not.toMatch(new RegExp(`grant [^;]*public\\.${t}\\b[^;]*to authenticated`))
+        expect(sql).not.toMatch(new RegExp(`create policy [a-z_]+ on public\\.${t}\\b`))
+      }
+      expect(sql).not.toMatch(/grant [^;]*public\.event_payment_summary\b[^;]*to authenticated/)
+      expect(sql).toMatch(/grant select on public\.client_installments, public\.client_activity, public\.client_payment_summary to authenticated/)
+    })
+
+    it("client views filter to the caller's events and never expose Stripe ids, method, livemode or paths", () => {
+      for (const name of ["client_installments", "client_activity", "client_payment_summary"]) {
+        const v = view(name)
+        expect(v, name).toContain("with (security_barrier = true)")
+        expect(v, name).toContain("event_id in (select portal_private.my_event_ids())")
+        expect(v, name).not.toMatch(/stripe_invoice_id|stripe_customer_id|\.method\b|livemode|signed_contract_path|client_id/)
+      }
+      expect(view("client_installments")).toContain("where i.status <> 'void'")
+      expect(view("client_activity")).toContain("a.type = any (portal_private.client_safe_activity_types())")
+      expect(view("client_events")).toContain("(e.signed_contract_path is not null) as has_signed_contract")
+      expect(view("client_events").replace("(e.signed_contract_path is not null)", "")).not.toContain("signed_contract_path,")
+    })
+
+    it("derives overdue (Pacific date) instead of storing it", () => {
+      expect(sql).toMatch(/status\s+text not null default 'scheduled'\s+check \(status in \('scheduled', 'invoiced', 'paid', 'void', 'refunded'\)\)/)
+      expect(view("client_installments")).toContain("(now() at time zone 'America/Los_Angeles')::date then 'overdue'")
+      expect(view("event_payment_summary")).toContain("as has_overdue")
+    })
+
+    it("matches the app's constants", () => {
+      for (const v of [...INSTALLMENT_STATUSES, ...PAYMENT_METHODS, ...CONTRACT_STATUSES, ...ACTIVITY_ACTORS]) expect(sql).toContain(`'${v}'`)
+      const safe = sql.match(/client_safe_activity_types\(\)\s+returns text\[\][\s\S]*?select array\[([^\]]+)\]/)?.[1] ?? ""
+      expect([...safe.matchAll(/'([a-z_.]+)'/g)].map((m) => m[1])).toEqual([...CLIENT_SAFE_ACTIVITY_TYPES])
+      for (const t of ADMIN_ONLY_ACTIVITY_TYPES) {
+        expect(sql).toContain(`'${t}'`)
+        expect(safe).not.toContain(`'${t}'`)
+      }
+    })
   })
 
   it("matches the shared constants used by the app", () => {

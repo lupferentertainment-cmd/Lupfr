@@ -6,6 +6,8 @@ All notable project changes are recorded here.
 
 ### Added
 
+- **Client portal: Stripe payments data model (migration `0005_stripe_payments.sql`, owner-approved 2026-12-05).** New `payment_installments`, `stripe_events`, `activity_log`; `clients.stripe_customer_id`; `events.contract_status/signed_at/signed_contract_path`; derived payment status (`event_payment_summary`) and client views `client_installments`, `client_activity`, `client_payment_summary` (+ contract fields on `client_events`). Overdue is derived, never stored. The legacy `payments` rows were copied in; the table stays until after promotion. `verify-portal-rls` extended (216 checks); static guards in `tests/unit/portal-schema.test.ts`.
+
 - **Client portal V1, step 1: database layer (2026-12-02).**
   - **Separate project.** The portal (`docs/portal/PORTAL_SPEC.md`) runs on its own Supabase project (`fdkmdaroowygygbsxues`) with its own env names: `PORTAL_SUPABASE_URL`, `NEXT_PUBLIC_PORTAL_SUPABASE_URL`, `NEXT_PUBLIC_PORTAL_SUPABASE_ANON_KEY`, `PORTAL_SUPABASE_SERVICE_ROLE_KEY`, and the local-only `PORTAL_SUPABASE_DB_URL`. The existing contacts/telemetry Supabase setup is unchanged.
   - **Migrations.** `supabase/migrations/0001–0003` add the spec tables, RLS on every table, the client-safe `client_todos` and `client_services` views, write RPCs that check membership, and a private `client-docs` bucket.
@@ -38,6 +40,8 @@ All notable project changes are recorded here.
   - **Tests.** `tests/unit/portal-admin.test.ts`, `tests/components/portal-admin.behavior.test.tsx`, 2FA cases in `admin-login-route.test.ts`, `verify-admin.mjs` (2FA + `/admin/website`), live check `scripts/verify-portal-admin.mjs`.
 
 ### Changed
+
+- **No bank data in the portal (owner, 2026-12-05).** Dropped `payment_settings.bank_name/account_name/routing_ach/routing_wire/account_number/swift` (all were empty and unused); Zelle, Venmo, check mailing, memo and note remain.
 
 - **Client portal moved from `/portal` to `/client` (owner, 2026-12-03).** `app/portal` → `app/client`; nav, form actions, auth redirect targets (`/client/auth/confirm`), invite links, the `portal_client` cookie path, `isPortalPathname`/`isPortalPath`, the footer link and `robots.txt` use `/client`. Permanent (308) redirects from `/portal` and `/portal/*` keep already-sent links working. New "Client login" link in both mobile menus. Tests: `tests/unit/client-path-rename.test.ts`; portal tests and live checks updated.
 
