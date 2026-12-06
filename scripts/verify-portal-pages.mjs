@@ -338,6 +338,7 @@ try {
     }
     const g = await grab(page, "/client")
     check("prices: copy says producer will quote", g.text.includes("Your producer will quote each one."))
+    check("services: pass-through note, no dollar amounts", (await page.locator("[data-portal-services-note]").innerText()).trim() === "Venue, food, alcohol, transportation and talent are quoted separately.")
     check("services: tiers, descriptions and Add to event still there", (await page.locator(".svc .seg button").count()) >= 3 && (await page.locator("[data-portal-service-request]").count()) > 0)
     must(await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true), "restore prices")
     prevShowPrices = null

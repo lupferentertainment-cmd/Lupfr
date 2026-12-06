@@ -120,6 +120,7 @@ export default async function PortalOverviewPage() {
         ) : null}
         {/* No prices anywhere in /client (owner, 2026-12-05): no per-card prices, no minimums. */}
         <ServicesPicker eventId={event.id} services={services} requests={live} />
+        <p className="note" data-portal-services-note>Venue, food, alcohol, transportation and talent are quoted separately.</p>
       </section>
 
       <section className="card" style={{ background: "var(--card2)" }}>
