@@ -115,13 +115,16 @@ Stripe payment status only** — no vendor costs, margins, venue agreements, ban
     single-event cards name the event in their header instead.
   - One summary line instead of stat cards: "Contracted · Paid · Balance (· Overdue N)"; label/value pairs never break.
   - Due column: each row's own due date ("Jan 15"; "Mar ’28" when ~11+ months out; "TBD" if none). Paid rows show
-    the paid date, muted ("—" for legacy rows without one).
+    the paid date, muted ("—" for legacy rows without one). **Invoiced rows show Stripe's invoice due date, and
+    overdue is judged against it while the invoice is open** (owner, 2026-12-05; `invoice_due_date`, migration 0006);
+    the ⋯ details keep the scheduled date ("Originally due Nov 28"). Uninvoiced rows use their scheduled date. The
+    client schedule (Phase 4) shows the same effective date.
   - Only the next unpaid installment has an action: **Send invoice** (filled when it has a due date, outlined when
     the due date is missing), then **Invoice ↗** (Stripe hosted invoice) once invoiced. Never "Pay" in `/admin`.
     Other rows show their status. Edit / Mark paid / Delete (and invoice links) live in each row's "⋯" menu.
   - iPhone: name on its own line, amount / due / status below; "+ Add installment" is a text link at the card bottom.
 - **Admin Send invoice rules (owner, 2026-12-05):** an installment needs a due date before it can be invoiced (the
   admin is asked for one); if its due date has already passed, the new invoice is due in 7 days (`days_until_due: 7`)
-  and the stored due date is unchanged.
+  and the scheduled due date is unchanged (the invoice's own due date is stored as `invoice_due_date`).
 - **Later:** drop the legacy per-client `payments` table (after promotion, re-syncing rows first); a separate
   Supabase project for Preview; email-driven suggested updates; e-sign webhooks.

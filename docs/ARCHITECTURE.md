@@ -45,6 +45,7 @@ Shared event-card depth and sheen are CSS-only (`.event-card-depth`, reduced-mot
   - `0003_portal_storage.sql`: the private `client-docs` bucket
   - `0004_portal_client_events.sql`: clients read events only through `client_events`
   - `0005_stripe_payments.sql`: Stripe payments + event status (see below)
+  - `0006_invoice_due_date.sql`: `payment_installments.invoice_due_date` (Stripe's due date). While a row is `invoiced`, it replaces `due_date` for display and overdue in `event_payment_summary` and `client_installments` (owner, 2026-12-05); the scheduled `due_date` is kept
 
   `scripts/portal-db.mjs` applies them and records each one in `portal_private.schema_migrations`.
 - **Row types.** `lib/portal/types.ts`. The SQL is authoritative.

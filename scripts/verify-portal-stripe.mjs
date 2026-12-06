@@ -120,7 +120,7 @@ try {
   check("stores invoice id / hosted url / pdf url / livemode=false",
     sentDep.stripe_invoice_id?.startsWith("in_") && sentDep.hosted_invoice_url?.startsWith("https://")
     && sentDep.invoice_pdf_url?.startsWith("https://") && sentDep.livemode === false)
-  check("schedule keeps its due date", sentDep.due_date === "2026-12-01")
+  check("scheduled due date unchanged", sentDep.due_date === "2026-12-01")
   const inv = await stripe.invoices.retrieve(sentDep.stripe_invoice_id)
   customerIds.add(typeof inv.customer === "string" ? inv.customer : inv.customer.id)
   check("Stripe: open, send_invoice, $500", inv.status === "open" && inv.collection_method === "send_invoice" && inv.amount_due === 50000, `${inv.status} ${inv.amount_due}`)
@@ -131,6 +131,15 @@ try {
   check("Stripe: billed to the typed email", inv.customer_email === "will@lupfr.com")
   check("client.stripe_customer_id saved", must(await db.from("clients").select("stripe_customer_id").eq("id", client.id).single(), "c").stripe_customer_id === inv.customer)
   check("activity: client-safe invoice.sent", (await acts()).some((a) => a.type === "invoice.sent" && a.message === "Invoice sent: Test deposit"))
+  // Owner rule (0006): invoiced rows show + judge overdue by the Stripe due date; the original stays in the details.
+  const pacificOf = (unix) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date(unix * 1000))
+  check("invoice due date stored (Pacific day of Stripe's due date)", sentDep.invoice_due_date === pacificOf(inv.due_date), sentDep.invoice_due_date)
+  const depRow = p.locator(`[data-admin-installment="${dep.id}"]`)
+  check("re-invoiced row is no longer overdue", (await depRow.getAttribute("data-status")) === "invoiced")
+  check("deal badge no longer overdue", (await p.locator('[data-admin-deal-badge="overdue"]').count()) === 0)
+  await p.locator(`[data-admin-open="installment-menu-${dep.id}"]`).click()
+  check("details keep 'Originally due Dec 1, 2026'", (await p.locator("dialog[open] [data-admin-original-due]").innerText()).includes("Originally due Dec 1, 2026"))
+  await p.keyboard.press("Escape")
   await shot(p.locator("[data-admin-payments-card]"), "invoiced-card-1440")
 
   // ---- 2. Void it from the ⋯ menu

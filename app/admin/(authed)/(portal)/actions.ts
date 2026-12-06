@@ -491,6 +491,8 @@ export async function sendInvoiceAction(fd: FormData): Promise<AdminResult> {
     const patch = {
       status: "invoiced", method: "stripe", stripe_invoice_id: invoice.id, livemode: invoice.livemode,
       hosted_invoice_url: invoice.hosted_invoice_url ?? null, invoice_pdf_url: invoice.invoice_pdf ?? null,
+      // Stripe's due date (Pacific day) is what the Due column and overdue use while invoiced (migration 0006).
+      invoice_due_date: invoice.due_date ? todayInPortalTz(new Date(invoice.due_date * 1000)) : null,
     }
     const { data: claimed, error: claimError } = await editable(db.from("payment_installments").update(patch), id).select()
     if (claimError || !claimed?.length) {

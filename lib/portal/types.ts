@@ -261,6 +261,8 @@ export type PaymentInstallmentRow = {
   label: string
   amount_cents: number
   due_date: string | null
+  /** Stripe invoice due date (0006); overrides due_date for display/overdue while invoiced. */
+  invoice_due_date: string | null
   status: InstallmentStatus
   method: PaymentMethod
   stripe_invoice_id: string | null

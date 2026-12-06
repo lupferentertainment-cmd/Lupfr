@@ -3,7 +3,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import {
-  OVERDUE_INVOICE_DAYS, STATUS_LABEL, centsToInput, dealBadge, formatCents, installmentDisplayStatus, installmentGroups, invoiceDaysUntilDue,
+  OVERDUE_INVOICE_DAYS, STATUS_LABEL, centsToInput, dealBadge, effectiveDueDate, formatCents, installmentDisplayStatus, installmentGroups, invoiceDaysUntilDue,
   isLocked, nextUnpaid, paidAtFromDate, parseAmountCents, parseManualMethod, shortDate, sortInstallments, sumCents,
 } from "@/lib/portal/admin/payments"
 import { todayInPortalTz } from "@/lib/portal/view-model"
@@ -13,7 +13,7 @@ const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), "utf8")
 
 const inst = (o: Partial<PaymentInstallmentRow>): PaymentInstallmentRow => ({
-  id: "i", event_id: "e", label: "Deposit", amount_cents: 100000, due_date: null, status: "scheduled", method: "stripe",
+  id: "i", event_id: "e", label: "Deposit", amount_cents: 100000, due_date: null, invoice_due_date: null, status: "scheduled", method: "stripe",
   stripe_invoice_id: null, hosted_invoice_url: null, invoice_pdf_url: null, paid_at: null, amount_paid_cents: null, livemode: null,
   created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", ...o,
 })
@@ -49,6 +49,19 @@ describe("admin payments: status, locks, badges", () => {
     const sql = read("supabase/migrations/0005_stripe_payments.sql")
     expect(sql).toContain("when i.status in ('scheduled', 'invoiced')\n     and i.due_date < (now() at time zone 'America/Los_Angeles')::date then 'overdue'")
     for (const s of [...INSTALLMENT_STATUSES, "overdue" as const]) expect(STATUS_LABEL[s]).toBeTruthy()
+  })
+  it("invoiced rows use the Stripe invoice due date for display + overdue; others the scheduled date (0006)", () => {
+    const reinvoiced = inst({ status: "invoiced", stripe_invoice_id: "in_1", due_date: "2026-11-28", invoice_due_date: "2026-12-12" })
+    expect(effectiveDueDate(reinvoiced)).toBe("2026-12-12")
+    expect(installmentDisplayStatus(reinvoiced, today)).toBe("invoiced")
+    expect(installmentDisplayStatus({ ...reinvoiced, invoice_due_date: "2026-12-04" }, today)).toBe("overdue")
+    expect(effectiveDueDate(inst({ due_date: "2026-11-28", invoice_due_date: "2026-12-12" }))).toBe("2026-11-28") // not invoiced
+    expect(effectiveDueDate(inst({ status: "invoiced", stripe_invoice_id: "in_2", due_date: "2026-11-28" }))).toBe("2026-11-28")
+    expect(sortInstallments([reinvoiced, inst({ id: "dec5", due_date: "2026-12-05" })]).map((r) => r.id)).toEqual(["dec5", "i"])
+    const sql = read("supabase/migrations/0006_invoice_due_date.sql")
+    const expr = "case when i.status = 'invoiced' and i.invoice_due_date is not null then i.invoice_due_date else i.due_date end"
+    expect(sql.split(expr).length - 1).toBeGreaterThanOrEqual(3) // summary, client due_date, client overdue
+    expect(read("app/admin/(authed)/(portal)/actions.ts")).toContain("invoice_due_date: invoice.due_date ? todayInPortalTz(new Date(invoice.due_date * 1000)) : null")
   })
   it("invoiced, paid, void, refunded or anything with a Stripe invoice is locked", () => {
     expect(isLocked(inst({}))).toBe(false)

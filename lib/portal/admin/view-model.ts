@@ -1,5 +1,5 @@
 import type { AdminEvent } from "@/lib/portal/admin/data"
-import { formatCents } from "@/lib/portal/admin/payments"
+import { effectiveDueDate, formatCents } from "@/lib/portal/admin/payments"
 import { daysUntil } from "@/lib/portal/view-model"
 import {
   PORTAL_BRANDS, SALES_STAGES, type ClientPhase, type ClientRow, type MessageRow, type PaymentInstallmentRow, type PaymentSummaryRow,
@@ -82,13 +82,13 @@ export type AttentionItem = { kind: "To-do" | "Payment" | "Reply"; text: string;
 /** Open LUPFR to-dos, open (scheduled/invoiced) installments, and threads whose last message is from the client. */
 export function needsAttention(
   todos: Pick<TodoRow, "owner" | "done" | "title" | "due" | "client_id">[],
-  installments: (Pick<PaymentInstallmentRow, "status" | "label" | "amount_cents" | "due_date"> & { client_id: string })[],
+  installments: (Pick<PaymentInstallmentRow, "status" | "label" | "amount_cents" | "due_date"> & { client_id: string; invoice_due_date?: string | null })[],
   messages: Pick<MessageRow, "client_id" | "author_role" | "text" | "created_at">[],
 ): AttentionItem[] {
   const items: AttentionItem[] = [
     ...todos.filter((t) => !t.done && t.owner === "lupfr").map((t) => ({ kind: "To-do" as const, text: t.title, date: t.due, clientId: t.client_id })),
     ...installments.filter((i) => i.status === "scheduled" || i.status === "invoiced").map((i) => ({
-      kind: "Payment" as const, text: `${i.label} · ${formatCents(i.amount_cents)}`, date: i.due_date, clientId: i.client_id,
+      kind: "Payment" as const, text: `${i.label} · ${formatCents(i.amount_cents)}`, date: effectiveDueDate(i), clientId: i.client_id,
     })),
     ...inboxThreads(messages).filter((t) => t.replyNeeded).map((t) => ({
       kind: "Reply" as const, text: t.last.text, date: t.last.created_at.slice(0, 10), clientId: t.clientId,

@@ -35,10 +35,21 @@ export const centsToInput = (cents: number | string) => {
   return n % 100 ? (n / 100).toFixed(2) : String(n / 100)
 }
 
+type DueFields = { due_date: string | null; status?: PaymentInstallmentRow["status"]; invoice_due_date?: string | null }
+
+/**
+ * The date that counts (owner, 2026-12-05; same expression as migration 0006): while invoiced, the Stripe invoice's
+ * due date; otherwise the scheduled due date. The scheduled date stays visible in the ⋯ details ("Originally due …").
+ */
+export function effectiveDueDate(i: DueFields): string | null {
+  return i.status === "invoiced" && i.invoice_due_date ? i.invoice_due_date : i.due_date
+}
+
 export function installmentDisplayStatus(
-  i: Pick<PaymentInstallmentRow, "status" | "due_date">, today: string,
+  i: Pick<PaymentInstallmentRow, "status" | "due_date"> & { invoice_due_date?: string | null }, today: string,
 ): InstallmentDisplayStatus | "void" {
-  if ((i.status === "scheduled" || i.status === "invoiced") && i.due_date && i.due_date < today) return "overdue"
+  const due = effectiveDueDate(i)
+  if ((i.status === "scheduled" || i.status === "invoiced") && due && due < today) return "overdue"
   return i.status
 }
 
@@ -75,12 +86,16 @@ export function dealBadge(
 /** Stored timestamp for a manual payment date: 20:00Z (noon/1pm Pacific) so the Pacific calendar date never shifts. */
 export const paidAtFromDate = (date: string) => `${date}T20:00:00Z`
 
-export function sortInstallments<T extends Pick<PaymentInstallmentRow, "due_date" | "created_at">>(rows: T[]): T[] {
-  return [...rows].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || a.created_at.localeCompare(b.created_at))
+/** Earliest effective due date first; undated last; then creation order. */
+export function sortInstallments<T extends DueFields & { created_at: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) =>
+    (effectiveDueDate(a) ?? "9999").localeCompare(effectiveDueDate(b) ?? "9999") || a.created_at.localeCompare(b.created_at))
 }
 
 /** Admin-wide grouping (Payments page). Void rows are left out. */
-export function installmentGroups<T extends Pick<PaymentInstallmentRow, "status" | "due_date" | "created_at">>(rows: T[], today: string) {
+export function installmentGroups<T extends Pick<PaymentInstallmentRow, "status" | "due_date" | "created_at"> & { invoice_due_date?: string | null }>(
+  rows: T[], today: string,
+) {
   const live = sortInstallments(rows.filter((r) => r.status !== "void"))
   const open = live.filter((r) => r.status === "scheduled" || r.status === "invoiced")
   return {
@@ -105,7 +120,9 @@ export function shortDate(date: string | null | undefined, today: string): strin
 }
 
 /** The next unpaid installment (earliest due; undated last) — the only row that gets the action button. */
-export function nextUnpaid<T extends Pick<PaymentInstallmentRow, "status" | "due_date" | "created_at">>(rows: T[]): T | null {
+export function nextUnpaid<T extends Pick<PaymentInstallmentRow, "status" | "due_date" | "created_at"> & { invoice_due_date?: string | null }>(
+  rows: T[],
+): T | null {
   return sortInstallments(rows.filter((r) => r.status === "scheduled" || r.status === "invoiced"))[0] ?? null
 }
 

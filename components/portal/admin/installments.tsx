@@ -7,7 +7,7 @@ import {
 import { stripeMode } from "@/lib/portal/stripe"
 import type { AdminInstallment } from "@/lib/portal/admin/data"
 import {
-  MANUAL_METHODS, METHOD_LABEL, STATUS_LABEL, centsToInput, dealBadge, formatCents, installmentDisplayStatus, isLocked, nextUnpaid,
+  MANUAL_METHODS, METHOD_LABEL, STATUS_LABEL, centsToInput, dealBadge, effectiveDueDate, formatCents, installmentDisplayStatus, isLocked, nextUnpaid,
   shortDate, sortInstallments, type DealBadge,
 } from "@/lib/portal/admin/payments"
 import type { PaymentSummaryRow } from "@/lib/portal/types"
@@ -129,10 +129,15 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
   const pdfUrl = safeHttpsUrl(i.invoice_pdf_url)
   const paid = i.status === "paid" || i.status === "refunded"
   if (locked && !invoiceUrl && !pdfUrl && !paid) return null
+  const due = effectiveDueDate(i)
+  // Invoiced with a Stripe due date that differs from the schedule: keep the original visible here (owner, 2026-12-05).
+  const original = i.status === "invoiced" && i.invoice_due_date && i.due_date && i.due_date !== i.invoice_due_date ? i.due_date : null
   return (
     <MenuDialog title={i.label} ariaLabel={`More for ${i.label}`} testId={`installment-menu-${i.id}`}>
       <p className="note" style={{ margin: 0 }}>
-        {formatCents(i.amount_cents)} · {i.due_date ? `due ${formatDate(i.due_date)}` : "no due date"} · {STATUS_LABEL[installmentDisplayStatus(i, today)]}
+        {formatCents(i.amount_cents)} · {due ? `${i.status === "invoiced" && i.invoice_due_date ? "invoice due" : "due"} ${formatDate(due)}` : "no due date"}
+        {" · "}{STATUS_LABEL[installmentDisplayStatus(i, today)]}
+        {original ? <span data-admin-original-due>{` · Originally due ${formatDate(original)}`}</span> : null}
         {paid ? ` · ${METHOD_LABEL[i.method]}, ${i.paid_at ? formatDate(pacificDay(i.paid_at)) : "date not recorded"}${
           i.amount_paid_cents != null && i.amount_paid_cents !== i.amount_cents ? `, ${formatCents(i.amount_paid_cents)} received` : ""}` : ""}
       </p>
@@ -184,7 +189,8 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
 
 /**
  * Send invoice sheet: confirms amount + bill-to email, requires a due date (owner rule: asked for when missing).
- * A due date already past → the Stripe invoice is due 7 days after sending; the schedule keeps its date.
+ * A due date already past → the Stripe invoice is due 7 days after sending; once invoiced, the row shows (and judges
+ * overdue by) the invoice's due date, and the scheduled date stays in the ⋯ details.
  */
 function SendInvoiceSheet({ i, today, billTo }: { i: AdminInstallment; today: string; billTo: string | null }) {
   const mode = stripeMode()
@@ -203,7 +209,7 @@ function SendInvoiceSheet({ i, today, billTo }: { i: AdminInstallment; today: st
       <label>Due date<input name="due_date" type="date" required defaultValue={i.due_date ?? ""} /></label>
       {pastDue ? (
         <p className="note" style={{ margin: 0 }} data-admin-past-due>
-          This due date has passed, so the invoice will be due 7 days after sending. The schedule keeps {formatDate(i.due_date)}.
+          This due date has passed, so the invoice will be due 7 days after sending. That date shows in the Due column; {formatDate(i.due_date)} stays in the details as the original due date.
         </p>
       ) : null}
       {mode === "test" ? <p className="note" style={{ margin: 0 }} data-admin-stripe-mode="test">Stripe test mode: no real email or charge.</p> : null}
@@ -226,7 +232,8 @@ export function InstallmentRow({ i, today, isNext, billTo = null }: { i: AdminIn
   }
   // Paid / refunded rows show when the money arrived (muted) instead of the old due date.
   const paidRow = i.status === "paid" || i.status === "refunded"
-  const due = paidRow ? (i.paid_at ? shortDate(pacificDay(i.paid_at), today) : "—") : shortDate(i.due_date, today)
+  // Invoiced rows show the Stripe invoice's due date; everything else its scheduled date.
+  const due = paidRow ? (i.paid_at ? shortDate(pacificDay(i.paid_at), today) : "—") : shortDate(effectiveDueDate(i), today)
   return (
     <div className={`pg-r in${status === "void" ? " void" : ""}`} role="row" data-admin-installment={i.id} data-status={status} data-next={isNext || undefined}>
       <span className="pg-n" role="cell">
