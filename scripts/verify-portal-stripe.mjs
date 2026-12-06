@@ -167,8 +167,20 @@ try {
   const got = Math.round((inv2.due_date - inv2.status_transitions.finalized_at) / 86400)
   check("Stripe: future due date → days until due", got === expected, `${got}d vs ${expected}d`)
   check("same Stripe customer reused", inv2.customer === inv.customer)
-  await stripe.invoices.voidInvoice(inv2.id)
 
+  // ---- 3b. Client paid this INVOICED balance by Zelle → Mark paid closes the Stripe invoice out of band (2026-12-06)
+  await p.goto(eventUrl, { waitUntil: "networkidle" })
+  await p.locator(`[data-admin-open="installment-menu-${bal.id}"]`).click()
+  const mp = p.locator(`dialog[open] form[data-admin-form="mark-paid-${bal.id}"]`)
+  check("invoiced row offers Mark paid (Zelle preselected, explains the Stripe close)", (await mp.count()) === 1
+    && (await mp.locator('select[name="method"]').inputValue()) === "zelle" && (await mp.locator("[data-admin-markpaid-note]").innerText()).includes("paid outside Stripe"))
+  await mp.getByRole("button", { name: "Mark paid" }).click()
+  await p.waitForFunction((id) => document.querySelector(`[data-admin-installment="${id}"]`)?.getAttribute("data-status") === "paid", bal.id, { timeout: 60000 })
+  const paidBal = must(await db.from("payment_installments").select("status, method, stripe_invoice_id, amount_paid_cents").eq("id", bal.id).single(), "bal paid")
+  check("row paid by Zelle, invoice id kept", paidBal.status === "paid" && paidBal.method === "zelle" && paidBal.stripe_invoice_id === inv2.id, JSON.stringify(paidBal))
+  const closed = await stripe.invoices.retrieve(inv2.id)
+  check("Stripe invoice closed: paid, no charge (Pay link no longer takes money)", closed.status === "paid" && closed.amount_remaining === 0, `${closed.status} ${closed.amount_remaining}`)
+  check("activity: one client-safe Payment received", (await acts()).filter((a) => a.type === "payment.received" && a.message === "Payment received: Test balance").length === 1)
   // ---- 4. Signed contract PDF upload
   const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
   await p.locator("[data-admin-contract-file]").setInputFiles({ name: "signed.pdf", mimeType: "application/pdf", buffer: pdf })

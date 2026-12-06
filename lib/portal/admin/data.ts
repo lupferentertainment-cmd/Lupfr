@@ -167,6 +167,15 @@ export const loadAdminServiceRequests = cache(async (eventId: string) =>
 export const loadAdminServices = cache(async () =>
   must<ServiceRow[]>(await adminDb().from("services").select("*").order("sort"), "services"))
 
+/** Zelle (0008): recipient, name, client note, "Hide Zelle above" (cents, null = off). */
+export const loadAdminZelle = cache(async () => {
+  const rows = must<{ zelle: string | null; zelle_name: string | null; note: string | null; zelle_max_cents: number | null }[]>(
+    await adminDb().from("payment_settings").select("zelle, zelle_name, note, zelle_max_cents").limit(1), "zelle settings")
+  const r = rows[0]
+  return { zelle: r?.zelle ?? null, zelle_name: r?.zelle_name ?? null, note: r?.note ?? null,
+    zelle_max_cents: r?.zelle_max_cents == null ? null : Number(r.zelle_max_cents) }
+})
+
 export const loadAdminSettings = cache(async () => {
   const rows = must<{ show_prices: boolean }[]>(await adminDb().from("portal_settings").select("show_prices"), "settings")
   return { show_prices: rows[0]?.show_prices ?? true }

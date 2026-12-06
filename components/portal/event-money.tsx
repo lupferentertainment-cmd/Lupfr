@@ -1,12 +1,13 @@
 import {
-  CLIENT_STATUS, cents, dayLabel, nextStep, pacificDay, progressStrip, sortClientInstallments,
+  CLIENT_STATUS, cents, dayLabel, nextStep, pacificDay, progressStrip, sortClientInstallments, zelleOption, type ZelleOption,
 } from "@/lib/portal/client-payments"
 import { safeHttpsUrl } from "@/lib/portal/view-model"
-import type { ActivityRow, ClientEventRow, ClientInstallmentRow, PaymentSummaryRow } from "@/lib/portal/types"
+import type { ActivityRow, ClientEventRow, ClientInstallmentRow, ClientZelleSettings, PaymentSummaryRow } from "@/lib/portal/types"
 
 /**
  * Client view of status + payments (Phase 4, owner spec 2026-12-05). Server components; data comes only from the
- * client-safe views. Every client payment goes through a Stripe invoice: no manual payment instructions here.
+ * client-safe views. Stripe "Pay now" is the primary way to pay; Zelle (owner, 2026-12-06) is the only secondary
+ * option, from payment_settings — no other manual methods or bank details here.
  */
 
 type Ev = Pick<ClientEventRow, "id" | "name" | "date" | "contract_status" | "signed_at" | "has_signed_contract">
@@ -57,7 +58,24 @@ export function BalanceCard({ summary }: { summary: PaymentSummaryRow }) {
 }
 
 /** One row per installment: label, amount, due (paid date once paid), and Pay now / Receipt / status. */
-export function InstallmentList({ rows, today }: { rows: ClientInstallmentRow[]; today: string }) {
+/** Secondary "Or pay by Zelle" under an unpaid row (collapsed; Pay now stays the primary action). */
+function ZelleBox({ id, amount, z }: { id: string; amount: number; z: ZelleOption }) {
+  return (
+    <details className="cx-zelle" data-portal-zelle={id}>
+      <summary>Or pay by Zelle</summary>
+      <dl>
+        <dt>Send to</dt><dd data-portal-zelle-to>{z.recipient}{z.name ? <small>{z.name}</small> : null}</dd>
+        <dt>Amount</dt><dd>{cents(amount)}</dd>
+        <dt>Memo</dt><dd data-portal-zelle-memo>{z.memo}</dd>
+      </dl>
+      {z.note ? <p className="cx-znote" data-portal-zelle-note>{z.note}</p> : null}
+    </details>
+  )
+}
+
+export function InstallmentList({ rows, today, zelle = null, eventName = "" }: {
+  rows: ClientInstallmentRow[]; today: string; zelle?: ClientZelleSettings | null; eventName?: string
+}) {
   if (!rows.length) return <p className="note" style={{ margin: "10px 0 0" }}>Your payment schedule will appear here once it&apos;s set.</p>
   return (
     <ul className="cx-inst" data-portal-installments>
@@ -71,6 +89,7 @@ export function InstallmentList({ rows, today }: { rows: ClientInstallmentRow[];
           ? (paidDay ? `Paid ${dayLabel(paidDay, today)}` : "Paid")
           : i.display_status === "overdue" ? `Overdue · ${due}` : due ? `Due ${due}` : "Due date TBD"
         const short = i.amount_paid_cents != null && i.display_status === "paid" && i.amount_paid_cents !== i.amount_cents
+        const z = zelleOption(i, zelle, eventName)
         return (
           <li key={i.id} className={`cx-row ${i.display_status}`} data-portal-installment={i.id} data-status={i.display_status}>
             <span className="cx-name">{i.label}</span>
@@ -85,6 +104,7 @@ export function InstallmentList({ rows, today }: { rows: ClientInstallmentRow[];
                 <span className={`cx-st ${st.tone}`}>{i.display_status === "invoiced" ? "Invoice sent" : st.label}</span>
               )}
             </span>
+            {z ? <ZelleBox id={i.id} amount={i.amount_cents} z={z} /> : null}
           </li>
         )
       })}
@@ -125,14 +145,15 @@ export function Timeline({ activity, today }: { activity: ActivityRow[]; today: 
 }
 
 /** Balance + schedule + contract for one event (Payments page and Events page). */
-export function PaymentsCard({ event, rows, summary, today, heading }: {
+export function PaymentsCard({ event, rows, summary, today, heading, zelle = null }: {
   event: Ev; rows: ClientInstallmentRow[]; summary: PaymentSummaryRow | null; today: string; heading: string
+  zelle?: ClientZelleSettings | null
 }) {
   return (
     <section className="card grp cx-pay" data-portal-payments={event.id}>
       <div className="gh"><div><h3>{heading}</h3></div></div>
       {summary && summary.installment_count > 0 ? <BalanceCard summary={summary} /> : null}
-      <InstallmentList rows={rows} today={today} />
+      <InstallmentList rows={rows} today={today} zelle={zelle} eventName={event.name} />
       <ContractRow event={event} today={today} />
     </section>
   )

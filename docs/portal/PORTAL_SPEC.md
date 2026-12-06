@@ -113,8 +113,15 @@ Stripe payment status only** — no vendor costs, margins, venue agreements, ban
     never hard-code "final payment". A small **"Pay ›"** link appears when a payment is next.
   - An unsigned contract is the next step, ahead of any payment. If the next installment isn't invoiced yet, show
     "Invoice coming before [due date]" with no Pay link.
-  - **No manual payment instructions on `/client`** (owner, 2026-12-05): every client payment goes through a Stripe
-    invoice. This replaces the earlier "keep instructions as a fallback" rule. Admin "Mark paid manually" stays.
+  - **Stripe first, Zelle second** (owner, 2026-12-06; replaces the 2026-12-05 "no manual payment instructions" rule):
+    each unpaid installment keeps Stripe "Pay now" as the primary button; under it a collapsed **"Or pay by Zelle"**
+    shows the recipient + name, amount, memo (event name — installment label) and the note, all from
+    `payment_settings` (editable in /admin Settings; seeded note: "Zelle limits are set by your bank, usually
+    $1,000–$5,000 per day. For larger amounts, use Pay now."). Admin "Hide Zelle above $X" (default off,
+    `payment_settings.zelle_max_cents`, migration 0008): larger installments show only Pay now. Blank recipient = no
+    Zelle anywhere. No other manual method (Venmo, check, bank details) on `/client`; the Overview "Next payment" box
+    stays Stripe-only. Admin "Mark paid" (check / Zelle / other) stays and also works on an **invoiced** installment:
+    it marks the Stripe invoice paid outside Stripe first, so its Pay link stops taking payment.
   - **Built (2026-12-05).** Strip + Next step on Overview (under the hero), Events and Payments; the box is labelled
     "Next payment" for payment steps and "Next step" for contract steps. Contract next steps: draft → "Your
     contract is being prepared"; sent → "Contract awaiting signature — your producer will send it" (no link). Paid in full after the

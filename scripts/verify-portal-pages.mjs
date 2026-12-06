@@ -175,6 +175,7 @@ function assertNever(name, blobs) {
 
 const browser = await chromium.launch()
 let prevShowPrices = null
+let prevZelle = null
 try {
   const A = await makeClient("A", { marker: "", nice: "Bayview Social Club" })
   const B = await makeClient("B", { marker: B_MARK, nice: `${B_MARK} Northgate Collective` })
@@ -252,6 +253,10 @@ try {
   }
 
   // 5. Payments (Phase 4): strip, next step, balance, schedule, Pay now / Receipt, contract, timeline.
+  // Zelle (0008) on the SHARED single payment_settings row: saved here, restored in finally.
+  prevZelle = must(await admin.from("payment_settings").select("zelle, zelle_name, note, zelle_max_cents").eq("id", true).single(), "zelle settings")
+  const ZELLE_NOTE = "Zelle limits are set by your bank, usually $1,000–$5,000 per day. For larger amounts, use Pay now."
+  must(await admin.from("payment_settings").update({ zelle: "pay@example.com", zelle_name: "LUPFR Entertainment", note: ZELLE_NOTE, zelle_max_cents: null }).eq("id", true), "set zelle")
   {
     const g = await grab(page, "/client/payments")
     const bal = await page.locator(`[data-portal-payments="${A.event.id}"] [data-portal-balance]`).innerText()
@@ -269,7 +274,48 @@ try {
     check("payments: exactly one Pay now, on the invoiced row", (await page.locator("[data-portal-pay]").count()) === 1 && (await page.locator("[data-portal-pay]").getAttribute("href")) === "https://invoice.stripe.com/i/test-second")
     check("payments: Receipt on the paid row (invoice PDF)", (await page.locator("[data-portal-receipt]").getAttribute("href")) === "https://pay.stripe.com/invoice/test-deposit/pdf")
     check("payments: scheduled row shows status, no link", (await page.locator('[data-status="scheduled"] a').count()) === 0)
-    check("payments: no manual instructions", !/zelle|venmo|routing|instructions/i.test(g.text))
+    check("payments: no other manual methods or bank details", !/venmo|routing|account number|instructions|mail a check/i.test(g.text) && !/pay_to|mail_to/.test(g.raw))
+    // Zelle: under every unpaid row (invoiced + scheduled), never on paid; Pay now stays the primary button.
+    const pay = `[data-portal-payments="${A.event.id}"]`
+    const zRows = await page.locator(`${pay} [data-portal-zelle]`).evaluateAll((els) => els.map((e) => e.closest("[data-status]").dataset.status))
+    check("zelle: under the invoiced and scheduled rows only (not paid)", zRows.join(",") === "invoiced,scheduled", zRows.join(","))
+    const inv = page.locator(`${pay} [data-status="invoiced"]`)
+    check("zelle: collapsed by default; Pay now stays the primary button", !(await inv.locator("details[data-portal-zelle]").evaluate((d) => d.open))
+      && (await inv.locator("[data-portal-pay]").getAttribute("class")).includes("pri"))
+    await inv.locator("details[data-portal-zelle] summary").click()
+    check("zelle: summary says 'Or pay by Zelle'", (await inv.locator("details[data-portal-zelle] summary").innerText()).trim() === "Or pay by Zelle")
+    check("zelle: recipient + name from payment_settings", (await inv.locator("[data-portal-zelle-to]").innerText()).includes("pay@example.com")
+      && (await inv.locator("[data-portal-zelle-to]").innerText()).includes("LUPFR Entertainment"))
+    check("zelle: memo = event name — installment label", (await inv.locator("[data-portal-zelle-memo]").innerText()).trim() === `${A.event.name} — Second installment`)
+    check("zelle: note text from payment_settings", (await inv.locator("[data-portal-zelle-note]").innerText()).trim() === ZELLE_NOTE)
+    check("zelle: overview Next payment box stays Stripe-only", await (async () => { await grab(page, "/client"); return (await page.locator("[data-portal-zelle]").count()) === 0 })())
+    if (SHOTS) {
+      const phone = await browser.newContext({
+        viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, storageState: await page.context().storageState(),
+      })
+      const pp = await phone.newPage()
+      await pp.goto(`${BASE}/client/payments`)
+      await pp.waitForLoadState("load")
+      const row = pp.locator(`${pay} [data-status="invoiced"]`)
+      await row.locator("details[data-portal-zelle] summary").click()
+      // Screen as the client sees it: Schedule card from its top, Zelle open under Pay now (tab bar stays fixed).
+      await pp.evaluate((sel) => { const el = document.querySelector(sel); window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 70) }, pay)
+      await pp.waitForTimeout(300)
+      await pp.screenshot({ path: `${SHOTS}/payments-zelle-390.png` })
+      await pp.addStyleTag({ content: ".pt nav{display:none!important}" })
+      await pp.locator(pay).screenshot({ path: `${SHOTS}/payments-zelle-card-390.png` })
+      await phone.close()
+    }
+    // "Hide Zelle above $3,000": the $4,500 invoiced row shows only Pay now; the $2,500 row keeps Zelle.
+    must(await admin.from("payment_settings").update({ zelle_max_cents: 300_000 }).eq("id", true), "zelle max")
+    await grab(page, "/client/payments")
+    const capped = await page.locator(`${pay} [data-portal-zelle]`).evaluateAll((els) => els.map((e) => e.closest("[data-status]").dataset.status))
+    check("zelle: hidden above the admin limit, kept at/below it", capped.join(",") === "scheduled" && (await page.locator(`${pay} [data-status="invoiced"] [data-portal-pay]`).count()) === 1, capped.join(","))
+    must(await admin.from("payment_settings").update({ zelle: null }).eq("id", true), "zelle off")
+    await grab(page, "/client/payments")
+    check("zelle: blank recipient turns it off everywhere", (await page.locator("[data-portal-zelle]").count()) === 0)
+    must(await admin.from("payment_settings").update({ zelle: "pay@example.com", zelle_max_cents: null }).eq("id", true), "zelle back on")
+    await grab(page, "/client/payments")
     check("payments: discovery event without contract/schedule skipped", (await page.locator(`[data-portal-payments="${A.event2.id}"]`).count()) === 0)
     check("payments: contract signed + download", (await page.locator(`[data-portal-contract="${A.event.id}"] [data-portal-contract-download]`).count()) === 1)
 
@@ -346,7 +392,8 @@ try {
       for (const path of ["/client", "/client/events"]) {
         const g = await grab(page, path)
         check(`prices: no service price in ${path} HTML/RSC (show_prices=${setting})`, !priceLabels.some((p) => g.raw.includes(p) || g.dom.includes(p)))
-        check(`prices: no minimums or "indicative" copy in ${path} (show_prices=${setting})`, !/\$5,000|\$1,500|indicative|price_label/i.test(g.raw))
+        check(`prices: no minimums or "indicative" copy in ${path} (show_prices=${setting})`, !/full-service|minimum|\$1,500|indicative|price_label/i.test(g.raw)
+          && !/\$5,000(?!\s*per day)(?![^<]{0,60}per day)/.test(g.raw.replaceAll("$1,000–$5,000 per day", "")))
       }
     }
     const g = await grab(page, "/client")
@@ -432,6 +479,10 @@ try {
 } finally {
   await browser.close()
   if (prevShowPrices !== null) await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true)
+  if (prevZelle) {
+    const { error } = await admin.from("payment_settings").update(prevZelle).eq("id", true)
+    console.log(error ? `verify-portal-pages: FAILED to restore payment_settings: ${error.message}` : "verify-portal-pages: payment_settings restored")
+  }
   for (const id of created.users) await admin.auth.admin.deleteUser(id).catch(() => {})
   if (created.clients.length) await admin.from("clients").delete().in("id", created.clients)
   if (created.files.length) await admin.storage.from("client-docs").remove(created.files)

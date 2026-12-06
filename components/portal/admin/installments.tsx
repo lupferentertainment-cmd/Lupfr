@@ -122,6 +122,32 @@ function InstallmentFields({ i }: { i?: AdminInstallment }) {
   )
 }
 
+/**
+ * Mark paid by check / Zelle / other. On an invoiced row it also marks the Stripe invoice "paid outside Stripe",
+ * which closes its Pay link so the client can't pay twice (owner, 2026-12-06: Zelle offered under Pay now).
+ */
+function MarkPaidForm({ i, today }: { i: AdminInstallment; today: string }) {
+  const invoiced = i.status === "invoiced" && !!i.stripe_invoice_id
+  return (
+    <>
+      <h3 className="mh">Mark paid (check / Zelle)</h3>
+      <ActionForm action={markInstallmentPaidAction} submitLabel="Mark paid" testId={`mark-paid-${i.id}`} resetOnOk={false} closeDialogOnOk>
+        <input type="hidden" name="id" value={i.id} />
+        <label>Paid by<select name="method" required defaultValue={invoiced ? "zelle" : "check"}>{MANUAL_METHODS.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}</select></label>
+        <div className="grid2" style={{ gap: 12 }}>
+          <label>Date received<input name="paid_on" type="date" required defaultValue={today} max={today} /></label>
+          <label>Amount received ($)<input name="amount" required inputMode="decimal" defaultValue={centsToInput(i.amount_cents)} /></label>
+        </div>
+        <p className="note" style={{ margin: 0 }} data-admin-markpaid-note>
+          {invoiced
+            ? <>Also marks the Stripe invoice paid outside Stripe, so its Pay link closes. No charge.</>
+            : <>No Stripe charge.</>} The client sees &ldquo;Payment received: {i.label}&rdquo; on their timeline.
+        </p>
+      </ActionForm>
+    </>
+  )
+}
+
 /** Everything that doesn't fit a 40px row: details, invoice links, Edit / Mark paid / Void / Delete. */
 function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
   const locked = isLocked(i)
@@ -155,16 +181,7 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
             <input type="hidden" name="id" value={i.id} />
             <InstallmentFields i={i} />
           </ActionForm>
-          <h3 className="mh">Mark paid (check / Zelle)</h3>
-          <ActionForm action={markInstallmentPaidAction} submitLabel="Mark paid" testId={`mark-paid-${i.id}`} resetOnOk={false} closeDialogOnOk>
-            <input type="hidden" name="id" value={i.id} />
-            <label>Paid by<select name="method" required defaultValue="check">{MANUAL_METHODS.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}</select></label>
-            <div className="grid2" style={{ gap: 12 }}>
-              <label>Date received<input name="paid_on" type="date" required defaultValue={today} max={today} /></label>
-              <label>Amount received ($)<input name="amount" required inputMode="decimal" defaultValue={centsToInput(i.amount_cents)} /></label>
-            </div>
-            <p className="note" style={{ margin: 0 }}>No Stripe charge. The client sees &ldquo;Payment received: {i.label}&rdquo; on their timeline.</p>
-          </ActionForm>
+          <MarkPaidForm i={i} today={today} />
           <h3 className="mh">Void</h3>
           <ActionForm action={voidInvoiceAction} submitLabel="Void installment" submitClass="btn" testId={`void-installment-${i.id}`} resetOnOk={false} closeDialogOnOk>
             <input type="hidden" name="id" value={i.id} />
@@ -178,6 +195,7 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
         </>
       ) : i.status === "invoiced" && i.stripe_invoice_id ? (
         <>
+          <MarkPaidForm i={i} today={today} />
           <h3 className="mh">Void invoice</h3>
           <ActionForm action={voidInvoiceAction} submitLabel="Void invoice" submitClass="btn" testId={`void-invoice-${i.id}`} resetOnOk={false} closeDialogOnOk>
             <input type="hidden" name="id" value={i.id} />

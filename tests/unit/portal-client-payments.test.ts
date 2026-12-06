@@ -2,7 +2,8 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { cents, dayLabel, isOpen, nextStep, pacificDay, progressStrip, sortClientInstallments } from "@/lib/portal/client-payments"
+import { cents, dayLabel, isOpen, nextStep, pacificDay, progressStrip, sortClientInstallments, zelleOption } from "@/lib/portal/client-payments"
+import { parseZelleRecipient } from "@/lib/portal/admin/input"
 import type { ClientInstallmentRow, ContractStatus } from "@/lib/portal/types"
 
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
@@ -93,6 +94,40 @@ describe("next step", () => {
   })
 })
 
+describe("Or pay by Zelle (2026-12-06)", () => {
+  const z = { zelle: "events@lupfr.com", zelle_name: "LUPFR Entertainment", note: "Bank limits apply.", zelle_max_cents: null }
+  const row = (display_status: ClientInstallmentRow["display_status"], amount_cents = 150000) => ({ display_status, amount_cents, label: "Deposit" })
+  it("unpaid rows (scheduled / invoiced / overdue) get recipient, name, memo = event — label, note", () => {
+    for (const s of ["scheduled", "invoiced", "overdue"] as const) {
+      expect(zelleOption(row(s), z, "Spring Formal")).toEqual({ recipient: "events@lupfr.com", name: "LUPFR Entertainment", memo: "Spring Formal — Deposit", note: "Bank limits apply." })
+    }
+  })
+  it("never on paid / refunded rows, or when no recipient is set", () => {
+    expect(zelleOption(row("paid"), z, "E")).toBeNull()
+    expect(zelleOption(row("refunded"), z, "E")).toBeNull()
+    expect(zelleOption(row("invoiced"), { ...z, zelle: "  " }, "E")).toBeNull()
+    expect(zelleOption(row("invoiced"), null, "E")).toBeNull()
+  })
+  it("Hide Zelle above $X: amounts above the limit show only Pay now; at the limit Zelle stays", () => {
+    const capped = { ...z, zelle_max_cents: 150000 }
+    expect(zelleOption(row("invoiced", 150000), capped, "E")).not.toBeNull()
+    expect(zelleOption(row("invoiced", 150001), capped, "E")).toBeNull()
+  })
+  it("blank name / note are omitted", () => {
+    expect(zelleOption(row("invoiced"), { ...z, zelle_name: "", note: null }, "E")).toMatchObject({ name: null, note: null })
+  })
+  it("admin recipient: email or 10-digit US phone, formatted; blank = off", () => {
+    expect(parseZelleRecipient("Events@LUPFR.com ")).toBe("events@lupfr.com")
+    expect(parseZelleRecipient("+1 (626) 555-0100")).toBe("(626) 555-0100")
+    expect(parseZelleRecipient("626.555.0100")).toBe("(626) 555-0100")
+    expect(parseZelleRecipient("")).toBeNull()
+    expect(parseZelleRecipient(null)).toBeNull()
+    expect(parseZelleRecipient("555-0100")).toBeUndefined()
+    expect(parseZelleRecipient("not an email@")).toBeUndefined()
+    expect(parseZelleRecipient(42)).toBeUndefined()
+  })
+})
+
 describe("client view wiring", () => {
   it("/client reads only the client views — never payments, installments or activity base tables", () => {
     const data = read("lib/portal/data.ts")
@@ -100,8 +135,17 @@ describe("client view wiring", () => {
     expect(data).not.toMatch(/from\("(payments|payment_installments|activity_log|events|event_payment_summary)"\)/)
     expect(data).not.toMatch(/stripe_invoice_id|livemode|signed_contract_path|method/)
     for (const f of ["app/client/(authed)/page.tsx", "app/client/(authed)/payments/page.tsx", "app/client/(authed)/events/page.tsx"]) {
-      expect(read(f), f).not.toMatch(/loadPayments|instructions|Zelle|Venmo/i)
+      expect(read(f), f).not.toMatch(/loadPayments|instructions|Venmo|pay_to|mail_to/i)
     }
+  })
+
+  it("Zelle (2026-12-06): /client reads only four payment_settings columns; no Venmo/check/bank anywhere in the client view", () => {
+    const data = read("lib/portal/data.ts")
+    expect(data).toContain('from("payment_settings").select("zelle, zelle_name, note, zelle_max_cents")')
+    expect(data).not.toMatch(/venmo|pay_to|mail_to|memo|routing|account_number/i)
+    const ui = read("components/portal/event-money.tsx")
+    expect(ui).not.toMatch(/venmo|routing|account_number|mail_to|pay_to/i)
+    expect(read("app/client/(authed)/page.tsx")).not.toMatch(/zelle/i) // the Overview "Next payment" box stays Stripe-only
   })
 
   it("no prices in /client: loader strips price_label; no price copy or minimums on the overview", () => {

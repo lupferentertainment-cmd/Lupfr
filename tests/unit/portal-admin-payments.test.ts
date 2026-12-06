@@ -125,7 +125,8 @@ describe("admin payments: status, locks, badges", () => {
 describe("admin payment actions (static guards)", () => {
   const actions = read("app/admin/(authed)/(portal)/actions.ts")
   const fn = (name: string) => {
-    const start = actions.indexOf(`export async function ${name}(`)
+    const exported = actions.indexOf(`export async function ${name}(`)
+    const start = exported > -1 ? exported : actions.indexOf(`\nasync function ${name}(`)
     expect(start, name).toBeGreaterThan(-1)
     const end = actions.indexOf("\n}\n", start) // end of this top-level function
     expect(end, name).toBeGreaterThan(start)
@@ -183,11 +184,20 @@ describe("admin payment actions (static guards)", () => {
       expect(body, name).toContain("if (!data?.length) throw new Reject(LOCKED)")
     }
   })
-  it("mark paid makes no Stripe call and logs a client-safe 'Payment received' entry", () => {
+  it("mark paid: scheduled rows make no Stripe call; invoiced rows close the Stripe invoice out of band first", () => {
     const body = fn("markInstallmentPaidAction")
-    expect(body).not.toMatch(/stripe/i)
+    expect(body.replace(/markInvoicedPaidOutOfBand/g, "")).not.toMatch(/stripe(?!_invoice_id)/i)
+    expect(body).toContain('if (before.status === "invoiced" && before.stripe_invoice_id) return markInvoicedPaidOutOfBand(')
     expect(body).toContain('"payment.received", `Payment received: ${before.label}`')
     expect(body).toContain("parseManualMethod")
+    const oob = fn("markInvoicedPaidOutOfBand")
+    const at = (s: string) => { const i = oob.indexOf(s); expect(i, s).toBeGreaterThan(-1); return i }
+    // live/test guard → retrieve → refuse if already paid → pay out of band → guarded row update (invoiced, then paid-by-stripe)
+    expect(at("stripeMode()")).toBeLessThan(at("invoices.retrieve(invoiceId)"))
+    expect(at('current.status === "paid"')).toBeLessThan(at("paid_out_of_band: true"))
+    expect(at("paid_out_of_band: true")).toBeLessThan(at('.eq("status", "invoiced")'))
+    expect(at('.eq("status", "invoiced")')).toBeLessThan(at('.eq("method", "stripe")'))
+    expect(oob).toContain('.eq("stripe_invoice_id", invoiceId)')
   })
   it("Stripe stays server-side: no client file imports it, no NEXT_PUBLIC_ Stripe key, live keys only in Production", () => {
     const files = (dir: string): string[] => fs.readdirSync(path.join(rootDir, dir), { withFileTypes: true }).flatMap((d) =>

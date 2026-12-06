@@ -4,7 +4,7 @@ import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { PlanHead, Tracker } from "@/components/portal/tracker"
 import { PaymentsCard, StatusCard, Timeline } from "@/components/portal/event-money"
-import { getPortalContext, loadEventMoney, loadEvents, loadServiceRequests, loadServices } from "@/lib/portal/data"
+import { getPortalContext, loadEventMoney, loadEvents, loadServiceRequests, loadServices, loadZelleSettings } from "@/lib/portal/data"
 import {
   appleMapsUrl, formatDate, liveRequests, primaryEvent, requestLabel, safeHttpsUrl, semesterGroups, sortEvents, todayInPortalTz,
 } from "@/lib/portal/view-model"
@@ -29,7 +29,9 @@ export default async function PortalEventsPage({ searchParams }: { searchParams:
 
   if (!event) return <div className="card"><EmptyBox title="No events yet.">Your producer will set up your event here.</EmptyBox></div>
 
-  const [services, requests, money] = await Promise.all([loadServices(), loadServiceRequests(event.id), loadEventMoney(event.id)])
+  const [services, requests, money, zelle] = await Promise.all([
+    loadServices(), loadServiceRequests(event.id), loadEventMoney(event.id), loadZelleSettings(),
+  ])
   const summary = money.summaries[0] ?? null
   const live = Object.values(liveRequests(requests, event.id))
   const time = event.start_time ? `${event.start_time}${event.end_time ? ` – ${event.end_time}` : ""}` : event.time_note
@@ -101,7 +103,7 @@ export default async function PortalEventsPage({ searchParams }: { searchParams:
         ) : null}
       </section>
 
-      <PaymentsCard event={event} rows={money.installments} summary={summary} today={today} heading="Payments" />
+      <PaymentsCard event={event} rows={money.installments} summary={summary} today={today} heading="Payments" zelle={zelle} />
 
       <section className="card grp" data-portal-timeline-card>
         <div className="gh"><div><h3>Timeline</h3></div></div>

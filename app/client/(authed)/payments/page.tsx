@@ -1,20 +1,20 @@
 import type { Metadata } from "next"
 import { EmptyBox, PageHead } from "@/components/portal/portal-shell"
 import { PaymentsCard, StatusCard } from "@/components/portal/event-money"
-import { eventKey, getPortalContext, loadEventMoney, loadEvents } from "@/lib/portal/data"
+import { eventKey, getPortalContext, loadEventMoney, loadEvents, loadZelleSettings } from "@/lib/portal/data"
 import { primaryEvent, sortEvents, todayInPortalTz } from "@/lib/portal/view-model"
 
 export const metadata: Metadata = { title: "Payments" }
 
 /**
  * Stripe payments (Phase 4): per event — status strip + next step, balance, schedule with Pay now (Stripe hosted
- * invoice) / Receipt, signed contract. Every payment goes through a Stripe invoice (owner, 2026-12-05).
+ * invoice) / Receipt, signed contract. Stripe is primary; unpaid rows may also offer "Or pay by Zelle" (2026-12-06).
  */
 export default async function PortalPaymentsPage() {
   const { client } = await getPortalContext()
   const today = todayInPortalTz()
   const events = sortEvents(await loadEvents(client.id))
-  const money = await loadEventMoney(eventKey(events))
+  const [money, zelle] = await Promise.all([loadEventMoney(eventKey(events)), loadZelleSettings()])
   const first = primaryEvent(events, today)
   // The primary event first, then the rest in date order; events with no schedule and no contract are skipped.
   const ordered = first ? [first, ...events.filter((e) => e.id !== first.id)] : events
@@ -28,7 +28,7 @@ export default async function PortalPaymentsPage() {
         return (
           <div key={e.id} className="cx-stack">
             <StatusCard event={e} rows={rows} summary={summary} today={today} title={e.name} />
-            <PaymentsCard event={e} rows={rows} summary={summary} today={today} heading="Schedule" />
+            <PaymentsCard event={e} rows={rows} summary={summary} today={today} heading="Schedule" zelle={zelle} />
           </div>
         )
       }) : (

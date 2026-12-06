@@ -125,6 +125,7 @@ async function sheet(page, id, fill) {
 
 const browser = await chromium.launch()
 let prevShowPrices = null
+let prevZelle = null
 try {
   const services = must(await admin.from("services").select("id").eq("active", true).order("sort").limit(1), "services")
   prevShowPrices = must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "settings").show_prices
@@ -250,6 +251,7 @@ try {
   await settle(page)
   page.once("dialog", (d) => d.accept())
   await newRow.locator('[data-admin-action="member-remove"]').click()
+  await page.locator(`[data-admin-member="${newEmail}"]`).waitFor({ state: "detached", timeout: 15000 }).catch(() => {})
   await settle(page)
   check("remove person", must(await admin.from("client_members").select("user_id").eq("client_id", clientId), "members").length === 2
     && (await page.locator(`[data-admin-member="${newEmail}"]`).count()) === 0)
@@ -415,6 +417,36 @@ try {
   check("settings: show prices toggles", must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "s").show_prices === !prevShowPrices)
   must(await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true), "restore prices")
 
+  // Zelle settings (0008) on the shared single row: saved first, restored right after (and in finally).
+  prevZelle = must(await admin.from("payment_settings").select("zelle, zelle_name, note, zelle_max_cents").eq("id", true).single(), "zelle")
+  {
+    await page.goto(`${BASE}/admin/settings`)
+    const zf = page.locator('form[data-admin-form="zelle-settings"]')
+    const saveZelle = async (fill, re) => {
+      await fill()
+      await zf.locator('button[type="submit"]').click()
+      await zf.locator(re.ok ? "[data-admin-ok]" : "[data-admin-error]", { hasText: re.text }).waitFor({ timeout: 15000 })
+    }
+    await saveZelle(async () => {
+      await zf.locator('input[name="zelle"]').fill("+1 626-555-0100")
+      await zf.locator('input[name="zelle_name"]').fill("LUPFR Entertainment")
+      await zf.locator('textarea[name="note"]').fill("Bank limits apply. For larger amounts, use Pay now.")
+      await zf.locator('input[name="zelle_max"]').fill("$2,500")
+    }, { ok: true, text: "Zelle settings saved" })
+    const z = must(await admin.from("payment_settings").select("zelle, zelle_name, note, zelle_max_cents").eq("id", true).single(), "zelle")
+    check("settings: Zelle recipient (phone formatted), name, note, hide-above saved", z.zelle === "(626) 555-0100" && z.zelle_name === "LUPFR Entertainment"
+      && z.note === "Bank limits apply. For larger amounts, use Pay now." && Number(z.zelle_max_cents) === 250000, JSON.stringify(z))
+    await saveZelle(async () => { await zf.locator('input[name="zelle"]').fill("not a recipient") }, { ok: false, text: "email address or a 10-digit" })
+    check("settings: invalid Zelle recipient refused, nothing saved", must(await admin.from("payment_settings").select("zelle").eq("id", true).single(), "z").zelle === "(626) 555-0100")
+    await saveZelle(async () => {
+      await zf.locator('input[name="zelle"]').fill("")
+      await zf.locator('input[name="zelle_max"]').fill("")
+    }, { ok: true, text: "Zelle is off" })
+    const off = must(await admin.from("payment_settings").select("zelle, zelle_max_cents").eq("id", true).single(), "z")
+    check("settings: blank recipient = Zelle off; blank hide-above = no limit", off.zelle === null && off.zelle_max_cents === null)
+    must(await admin.from("payment_settings").update(prevZelle).eq("id", true), "restore zelle")
+  }
+
   // ---------------------------------------------------------------- 8. server actions refuse non-admins
   {
     await page.goto(`${BASE}/admin/clients/${clientId}/todos`)
@@ -469,7 +501,7 @@ try {
     check("client payments: Contracted $7,500 · Paid $3,000 · Balance $4,500", bal.includes("$7,500") && bal.includes("$3,000") && bal.includes("$4,500"), bal)
     const rowStates = await cp.locator("[data-portal-installment]").evaluateAll((els) => els.map((e) => e.dataset.status))
     check("client payments: Zelle deposit Paid, final scheduled, no Pay now before an invoice", rowStates.join(",") === "paid,scheduled" && (await cp.locator("[data-portal-pay]").count()) === 0, rowStates.join(","))
-    check("client payments: no manual payment instructions", !/zelle|venmo|instructions/i.test(await cp.locator("main").innerText()))
+    check("client payments: no other manual methods (Zelle is the only secondary option)", !/venmo|instructions|routing/i.test(await cp.locator("main").innerText()))
     await cctx.close()
   }
 
@@ -613,6 +645,7 @@ try {
 } finally {
   await browser.close()
   if (prevShowPrices !== null) await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true)
+  if (prevZelle) await admin.from("payment_settings").update(prevZelle).eq("id", true)
   for (const id of created.users) await admin.auth.admin.deleteUser(id).catch(() => {})
   if (created.clients.length) await admin.from("clients").delete().in("id", created.clients)
 }

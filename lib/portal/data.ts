@@ -6,7 +6,7 @@ import { getPortalViewer } from "@/lib/portal/viewer"
 import { PORTAL_LOGIN_PATH } from "@/lib/portal/redirect"
 import type {
   ActivityRow, ClientDocumentRow, ClientEventRow, ClientInstallmentRow, ClientNameRow, ClientServiceRequestRow, ClientServiceRow, ClientTodoRow,
-  MessageRow, PaymentSummaryRow,
+  ClientZelleSettings, MessageRow, PaymentSummaryRow,
 } from "@/lib/portal/types"
 
 /**
@@ -105,6 +105,17 @@ export const loadServices = cache(async () =>
     ...s,
     tiers: s.tiers.map(({ tier, description }) => ({ tier, description })),
   })))
+
+/**
+ * Zelle settings for "Or pay by Zelle" (0008). Only these four columns; RLS lets members read the single row.
+ * Null when Zelle isn't set up (no recipient), so nothing renders.
+ */
+export const loadZelleSettings = cache(async (): Promise<ClientZelleSettings | null> => {
+  const rows = must<ClientZelleSettings[]>(
+    await (await db()).from("payment_settings").select("zelle, zelle_name, note, zelle_max_cents").limit(1), "zelle settings")
+  const row = rows[0]
+  return row?.zelle?.trim() ? { ...row, zelle_max_cents: row.zelle_max_cents == null ? null : Number(row.zelle_max_cents) } : null
+})
 
 export const loadServiceRequests = cache(async (eventId: string) =>
   must<ClientServiceRequestRow[]>(await (await db()).from("service_requests").select(REQUEST_COLUMNS).eq("event_id", eventId), "service requests"))

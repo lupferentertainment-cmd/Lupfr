@@ -10,7 +10,7 @@ import { wantsInvite } from "@/lib/portal/admin/accounts"
 import { addClientMember, InviteError, portalInviteOrigin, resendAccess } from "@/lib/portal/admin/invite"
 import {
   nextStepStatus, optionalDate, optionalHttpsUrl, optionalMoney, optionalText, parseBool, parseBrand, parseDocCategory, parseDocStatus,
-  parseEmail, parseRequestStatus, parseStage, parseStepIndex, parseTodoOwner, parseUuid, requiredText,
+  parseEmail, parseRequestStatus, parseStage, parseStepIndex, parseTodoOwner, parseUuid, parseZelleRecipient, requiredText,
 } from "@/lib/portal/admin/input"
 import {
   EDITABLE_STATUS, formatCents, invoiceDaysUntilDue, paidAtFromDate, parseAmountCents, parseManualMethod,
@@ -458,6 +458,7 @@ export async function markInstallmentPaidAction(fd: FormData): Promise<AdminResu
     const amountPaid = need(valid(parseAmountCents(fd.get("amount")), "Amount must be a dollar amount above $0."), "Enter the amount received.")
     const before = await readRow(db, "payment_installments", id)
     const patch = { status: "paid", method, paid_at: paidAtFromDate(paidOn), amount_paid_cents: amountPaid }
+    if (before.status === "invoiced" && before.stripe_invoice_id) return markInvoicedPaidOutOfBand(db, actor, before, patch)
     const { data, error } = await editable(db.from("payment_installments").update(patch), id).select()
     dbError(error, "mark paid")
     if (!data?.length) throw new Reject(LOCKED)
@@ -586,6 +587,52 @@ export async function sendInvoiceAction(fd: FormData): Promise<AdminResult> {
     }
     return { ok: true, message }
   })
+}
+
+/**
+ * Mark paid (Zelle / check / other) on an INVOICED installment (owner, 2026-12-06). Stripe first: the invoice is
+ * marked "paid out of band", which closes its hosted Pay link so the client can't also pay it there; refused if
+ * Stripe already shows it paid (a real Stripe payment — the webhook records it). Then the row: still invoiced →
+ * paid + activity; if the webhook's invoice.paid (from the out-of-band payment) landed first, the row is already
+ * paid by "stripe" with this invoice id → corrected to the manual method, no second activity entry.
+ */
+async function markInvoicedPaidOutOfBand(
+  db: SupabaseClient, actor: string, inst: Record<string, unknown>,
+  patch: { status: string; method: string; paid_at: string; amount_paid_cents: number },
+): Promise<AdminResult> {
+  const id = String(inst.id)
+  const invoiceId = String(inst.stripe_invoice_id)
+  const mode = stripeMode()
+  if (mode && (mode === "live") !== Boolean(inst.livemode)) {
+    throw new Reject(`This invoice was created in Stripe ${inst.livemode ? "live" : "test"} mode; this server uses ${mode} mode.`)
+  }
+  const stripe = stripeClient()
+  try {
+    const current = await stripe.invoices.retrieve(invoiceId)
+    if (current.status === "paid") throw new Reject("Stripe already shows this invoice as paid. It will show as Paid here shortly; don't record it again.")
+    if (current.status !== "open") throw new Reject(`Stripe shows this invoice as ${current.status}. Reload and check it.`)
+    await stripe.invoices.pay(invoiceId, { paid_out_of_band: true })
+  } catch (err) {
+    if (err instanceof Reject) throw err
+    rethrowStripe(err)
+  }
+  const row = () => db.from("payment_installments").update(patch).eq("id", id).eq("stripe_invoice_id", invoiceId)
+  const first = await row().eq("status", "invoiced").select()
+  dbError(first.error, "mark paid")
+  let logged = false
+  if (first.data?.length) {
+    await logActivity(db, String(inst.event_id), "payment.received", `Payment received: ${inst.label}`)
+    logged = true
+  } else {
+    const fixed = await row().eq("status", "paid").eq("method", "stripe").select()
+    dbError(fixed.error, "mark paid")
+    if (!fixed.data?.length) throw new Reject("This installment changed in the meantime. Reload and check it.")
+  }
+  await writeAudit(db, {
+    actor, action: "update", table: "payment_installments", rowId: id,
+    before: { status: "invoiced" }, after: { ...patch, stripe: "paid_out_of_band", activity: logged },
+  })
+  return { ok: true, message: `${inst.label} marked paid. The Stripe invoice is closed (paid outside Stripe).` }
 }
 
 export async function voidInvoiceAction(fd: FormData): Promise<AdminResult> {
@@ -751,6 +798,26 @@ export async function deleteDocumentAction(fd: FormData): Promise<AdminResult> {
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
+
+/**
+ * Zelle option on /client (0008): recipient (email or US phone), name on the account, client note, and
+ * "Hide Zelle above $X" (blank = off). A blank recipient turns the Zelle option off everywhere.
+ */
+export async function setZelleSettingsAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const zelle = valid(parseZelleRecipient(fd.get("zelle")), "Zelle recipient must be an email address or a 10-digit US phone number.")
+    const zelle_name = valid(optionalText(fd.get("zelle_name"), 120), "Name is too long.")
+    const note = valid(optionalText(fd.get("note"), 400), "Note is too long (400 characters max).")
+    const rawMax = String(fd.get("zelle_max") ?? "").trim()
+    const zelle_max_cents = rawMax ? need(valid(parseAmountCents(rawMax), "Hide-above amount must be a dollar amount above $0."), "Enter an amount.") : null
+    const patch = { zelle, zelle_name, note, zelle_max_cents }
+    const { error } = await db.from("payment_settings").update(patch).eq("id", true)
+    dbError(error, "update zelle settings")
+    await writeAudit(db, { actor, action: "update", table: "payment_settings", rowId: "true", after: patch })
+    return { ok: true, message: zelle ? "Zelle settings saved." : "Zelle is off: clients see only Pay now." }
+  })
+}
 
 export async function setShowPricesAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {

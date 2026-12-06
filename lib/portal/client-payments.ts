@@ -3,7 +3,9 @@
  * Input rows come from the client-safe views (`client_events`, `client_installments`, `client_payment_summary`);
  * `client_installments.due_date` is already the effective date (Stripe's invoice due date while invoiced).
  */
-import type { ClientEventRow, ClientInstallmentRow, InstallmentDisplayStatus, PaymentSummaryRow } from "@/lib/portal/types"
+import type {
+  ClientEventRow, ClientInstallmentRow, ClientZelleSettings, InstallmentDisplayStatus, PaymentSummaryRow,
+} from "@/lib/portal/types"
 import { daysUntil, safeHttpsUrl, todayInPortalTz } from "@/lib/portal/view-model"
 
 /** Calendar day (Pacific) of a timestamp. */
@@ -19,6 +21,31 @@ export function dayLabel(date: string, today: string): string {
 
 const OPEN: InstallmentDisplayStatus[] = ["scheduled", "invoiced", "overdue"]
 export const isOpen = (i: Pick<ClientInstallmentRow, "display_status">) => OPEN.includes(i.display_status)
+
+/** Zelle settings as /client reads them. */
+export type { ClientZelleSettings }
+
+export type ZelleOption = { recipient: string; name: string | null; memo: string; note: string | null }
+
+/**
+ * "Or pay by Zelle" under an unpaid installment (owner, 2026-12-06): Stripe Pay now stays primary. Shown only when a
+ * recipient is set and the amount is within the admin's "Hide Zelle above $X" limit. Memo = event name — label.
+ */
+export function zelleOption(
+  row: Pick<ClientInstallmentRow, "display_status" | "amount_cents" | "label">,
+  settings: ClientZelleSettings | null,
+  eventName: string,
+): ZelleOption | null {
+  const recipient = settings?.zelle?.trim()
+  if (!recipient || !isOpen(row)) return null
+  if (settings?.zelle_max_cents != null && row.amount_cents > Number(settings.zelle_max_cents)) return null
+  return {
+    recipient,
+    name: settings?.zelle_name?.trim() || null,
+    memo: `${eventName} — ${row.label}`,
+    note: settings?.note?.trim() || null,
+  }
+}
 
 /** Earliest due first; an undated paid row sorts by its paid day; undated open rows last; then id (stable). */
 export function sortClientInstallments<T extends Pick<ClientInstallmentRow, "id" | "due_date" | "paid_at">>(rows: T[]): T[] {

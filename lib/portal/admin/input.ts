@@ -95,3 +95,18 @@ export function parseBool(value: unknown): boolean {
 }
 
 export { parseUuid, normalizePortalEmail as parseEmail }
+
+/**
+ * Zelle recipient (0008): an email address or a US phone number (10 digits, optional +1), formatted
+ * "(555) 123-4567". Blank → null (Zelle off); anything else → undefined (invalid).
+ */
+export function parseZelleRecipient(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null
+  if (typeof value !== "string") return undefined
+  const v = value.trim()
+  if (!v) return null
+  if (v.includes("@")) return normalizePortalEmail(v) ?? undefined
+  const digits = v.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "")
+  if (!/^[\d\s().+-]+$/.test(v) || digits.length !== 10) return undefined
+  return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`
+}

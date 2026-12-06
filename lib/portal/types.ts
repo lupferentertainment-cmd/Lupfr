@@ -124,8 +124,13 @@ export type PaymentSettingsRow = {
   mail_to: string | null
   memo: string | null
   note: string | null
+  /** 0008: hide the client Zelle option above this amount (cents); null = no limit. */
+  zelle_max_cents: number | null
   updated_at: string
 }
+
+/** The only payment_settings columns /client reads (0008): Zelle as the secondary option under Pay now. */
+export type ClientZelleSettings = Pick<PaymentSettingsRow, "zelle" | "zelle_name" | "note" | "zelle_max_cents">
 
 export type MessageRow = {
   id: string

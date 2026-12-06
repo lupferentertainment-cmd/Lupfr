@@ -514,6 +514,17 @@
 .pt .cx-act .btn{min-height:40px}
 .pt .cx-tl li{grid-template-columns:56px minmax(0,1fr)}
 }
+/* "Or pay by Zelle" under an unpaid installment (2026-12-06): secondary, collapsed, full row width. */
+.pt .cx-zelle{grid-column:1/-1;margin:-2px 0 4px;border:1px solid var(--line);border-radius:10px;padding:0 14px}
+.pt .cx-zelle summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;color:var(--mute);font-size:14px;font-weight:600;list-style:none}
+.pt .cx-zelle summary::-webkit-details-marker{display:none}
+.pt .cx-zelle summary::after{content:"›";margin-left:auto;transition:transform .15s;font-size:18px}
+.pt .cx-zelle[open] summary::after{transform:rotate(90deg)}
+.pt .cx-zelle dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0 0 10px;font-size:15px}
+.pt .cx-zelle dt{color:var(--mute)}
+.pt .cx-zelle dd{margin:0;color:var(--ink);overflow-wrap:anywhere;user-select:all}
+.pt .cx-zelle dd small{display:block;color:var(--mute);font-size:13px;user-select:text}
+.pt .cx-zelle .cx-znote{margin:0 0 12px;color:var(--mute);font-size:13px;line-height:1.45}
 /* Client event switcher grouped by semester (2026-12-05). */
 .pt .semtabs{display:flex;flex-direction:column;gap:10px}
 .pt .semgroup{display:flex;flex-direction:column;gap:6px}
