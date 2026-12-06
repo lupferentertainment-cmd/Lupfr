@@ -6,7 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type Stripe from "stripe"
 import { requireAdminSession } from "@/lib/admin-auth"
 import { writeAudit } from "@/lib/portal/admin/audit"
-import { addClientMember, InviteError, portalInviteOrigin } from "@/lib/portal/admin/invite"
+import { wantsInvite } from "@/lib/portal/admin/accounts"
+import { addClientMember, InviteError, portalInviteOrigin, resendAccess } from "@/lib/portal/admin/invite"
 import {
   nextStepStatus, optionalDate, optionalHttpsUrl, optionalMoney, optionalText, parseBool, parseBrand, parseDocCategory, parseDocStatus,
   parseEmail, parseRequestStatus, parseStage, parseStepIndex, parseTodoOwner, parseUuid, requiredText,
@@ -86,26 +87,107 @@ async function eventOfClient(db: SupabaseClient, clientId: string, eventId: stri
 }
 
 // ---------------------------------------------------------------------------
-// Clients + members
+// Accounts (table `clients`) + people with access (`client_members`)
 // ---------------------------------------------------------------------------
+
+type InviteInput = { email: string; name: string | null }
+
+/** Optional contact on New account / New deal: name + email, invited only when the checkbox is ticked. */
+function inviteFields(fd: FormData): InviteInput | null {
+  const raw = String(fd.get("invite_email") ?? "").trim()
+  if (!wantsInvite(fd.get("invite_now"))) return null
+  const email = need(raw ? parseEmail(raw) : null, "Enter the contact's email to invite them to the portal.")
+  const name = valid(optionalText(fd.get("invite_name"), 120), "Name is too long.")
+  return { email, name }
+}
+
+async function inviteOrigin() {
+  const h = await headers()
+  return portalInviteOrigin(h.get("x-forwarded-host") ?? h.get("host"), h.get("x-forwarded-proto"))
+}
+
+function inviteRateLimit(actor: string) {
+  if (enforceRateLimit({ key: `portal-invite:${actor}`, limit: 20, windowMs: 60 * 60_000 })) {
+    throw new Reject("Too many invites in the last hour. Try again later.")
+  }
+}
+
+/** Invite one person to an account; returns the admin-facing message. Audited. */
+async function inviteToAccount(db: SupabaseClient, actor: string, account: { id: string; name: string }, who: InviteInput) {
+  inviteRateLimit(actor)
+  const result = await addClientMember(db, account.id, who.email, await inviteOrigin(), { name: who.name, accountName: account.name })
+  await writeAudit(db, {
+    actor, action: "invite", table: "client_members", rowId: `${account.id}:${result.userId}`,
+    after: { email: who.email, name: who.name, status: result.status },
+  })
+  const dry = result.dryRun ? " (dry run — no email sent)" : ""
+  return result.status === "invited" ? `Invite sent to ${who.email}${dry}.`
+    : result.status === "linked" ? `${who.email} already had a portal login. Added and sent a sign-in link${dry}.`
+    : `${who.email} already has access.`
+}
+
+/** Create first, invite second: an invite failure is reported but never undoes the account/deal. */
+async function inviteAfterCreate(db: SupabaseClient, actor: string, account: { id: string; name: string }, who: InviteInput | null) {
+  if (!who) return undefined
+  try {
+    return await inviteToAccount(db, actor, account, who)
+  } catch (err) {
+    if (err instanceof Reject || err instanceof InviteError) return `Saved, but the invite wasn't sent: ${err.message}`
+    console.error("[portal admin] invite after create failed", err)
+    return "Saved, but the invite wasn't sent. Try Invite to portal on the account page."
+  }
+}
 
 export async function createClientAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { actor, db } = await admin()
-    const name = need(requiredText(fd.get("name")), "Enter a client name.")
+    const name = need(requiredText(fd.get("name")), "Enter an account name.")
     const type = valid(optionalText(fd.get("type"), 80), "Type is too long.")
+    const who = inviteFields(fd)
     const { data, error } = await db.from("clients").insert({ name, type }).select().single()
-    dbError(error, "create client")
+    dbError(error, "create account")
     await writeAudit(db, { actor, action: "insert", table: "clients", rowId: data.id, after: data })
-    return { ok: true, redirectTo: `/admin/clients/${data.id}` }
+    const message = await inviteAfterCreate(db, actor, data, who)
+    return { ok: true, message, redirectTo: `/admin/clients/${data.id}` }
+  })
+}
+
+/** Stripe bill-to override (0007). Blank = back to the first invited person. */
+export async function setBillingEmailAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const id = need(parseUuid(fd.get("id")), "Unknown account.")
+    const raw = String(fd.get("billing_email") ?? "").trim()
+    const billing_email = raw ? need(parseEmail(raw), "Enter a valid email address.") : null
+    const before = await readRow(db, "clients", id)
+    const { error } = await db.from("clients").update({ billing_email }).eq("id", id)
+    dbError(error, "save bill-to")
+    await writeAudit(db, { actor, action: "update", table: "clients", rowId: id, before: { billing_email: before.billing_email ?? null }, after: { billing_email } })
+    return { ok: true, message: billing_email ? `Invoices now go to ${billing_email}.` : "Invoices go to the first invited person." }
+  })
+}
+
+export async function resendMemberAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const clientId = need(parseUuid(fd.get("client_id")), "Unknown account.")
+    const userId = need(parseUuid(fd.get("user_id")), "Unknown person.")
+    const { data, error } = await db.from("client_members").select("user_id").eq("client_id", clientId).eq("user_id", userId)
+    dbError(error, "check member")
+    if (!data?.length) throw new Reject("That person no longer has access to this account.")
+    inviteRateLimit(actor)
+    const r = await resendAccess(db, userId, await inviteOrigin())
+    await writeAudit(db, { actor, action: "resend", table: "client_members", rowId: `${clientId}:${userId}`, after: { kind: r.kind } })
+    const dry = r.dryRun ? " (dry run — no email sent)" : ""
+    return { ok: true, message: r.kind === "invite" ? `Invite re-sent to ${r.email}${dry}.` : `Sign-in link sent to ${r.email}${dry}.` }
   })
 }
 
 export async function updateClientAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { actor, db } = await admin()
-    const id = need(parseUuid(fd.get("id")), "Unknown client.")
-    const name = need(requiredText(fd.get("name")), "Enter a client name.")
+    const id = need(parseUuid(fd.get("id")), "Unknown account.")
+    const name = need(requiredText(fd.get("name")), "Enter an account name.")
     const type = valid(optionalText(fd.get("type"), 80), "Type is too long.")
     const before = await readRow(db, "clients", id)
     const { data, error } = await db.from("clients").update({ name, type }).eq("id", id).select().single()
@@ -117,22 +199,11 @@ export async function updateClientAction(fd: FormData): Promise<AdminResult> {
 export async function addMemberAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { actor, db } = await admin()
-    const clientId = need(parseUuid(fd.get("client_id")), "Unknown client.")
+    const clientId = need(parseUuid(fd.get("client_id")), "Unknown account.")
     const email = need(parseEmail(fd.get("email")), "Enter a valid email address.")
-    if (enforceRateLimit({ key: `portal-invite:${actor}`, limit: 20, windowMs: 60 * 60_000 })) {
-      throw new Reject("Too many invites in the last hour. Try again later.")
-    }
-    await readRow(db, "clients", clientId)
-    const h = await headers()
-    const origin = portalInviteOrigin(h.get("x-forwarded-host") ?? h.get("host"), h.get("x-forwarded-proto"))
-    const result = await addClientMember(db, clientId, email, origin)
-    await writeAudit(db, {
-      actor, action: "invite", table: "client_members", rowId: `${clientId}:${result.userId}`, after: { email, status: result.status },
-    })
-    const dry = result.dryRun ? " (dry run — no email sent)" : ""
-    const message = result.status === "invited" ? `Invite sent to ${email}${dry}.`
-      : result.status === "linked" ? `${email} already had a portal login. Added and sent a sign-in link${dry}.`
-      : `${email} is already a member.`
+    const name = valid(optionalText(fd.get("name"), 120), "Name is too long.")
+    const account = await readRow(db, "clients", clientId)
+    const message = await inviteToAccount(db, actor, { id: clientId, name: String(account.name) }, { email, name })
     return { ok: true, message }
   })
 }
@@ -190,16 +261,18 @@ function privateFields(fd: FormData) {
 export async function createEventAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { actor, db } = await admin()
-    const clientId = need(parseUuid(fd.get("client_id")), "Pick a client.")
-    await readRow(db, "clients", clientId)
+    const clientId = need(parseUuid(fd.get("client_id")), "Pick an account.")
+    const account = await readRow(db, "clients", clientId)
     const fields = eventFields(fd)
     const priv = privateFields(fd)
+    const who = inviteFields(fd)
     const { data, error } = await db.from("events").insert({ ...fields, client_id: clientId }).select().single()
     dbError(error, "create event")
     const { error: pErr } = await db.from("event_private").insert({ event_id: data.id, ...priv })
     dbError(pErr, "create event_private")
     await writeAudit(db, { actor, action: "insert", table: "events", rowId: data.id, after: { ...data, private: priv } })
-    return { ok: true, redirectTo: `/admin/clients/${clientId}/events?event=${data.id}` }
+    const message = await inviteAfterCreate(db, actor, { id: clientId, name: String(account.name) }, who)
+    return { ok: true, message, redirectTo: `/admin/clients/${clientId}/events?event=${data.id}` }
   })
 }
 

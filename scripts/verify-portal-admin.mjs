@@ -170,54 +170,89 @@ try {
   const ws = await (await ctx.request.get(`${BASE}/admin/website`)).text()
   check("website stats moved to /admin/website", ws.includes("Website traffic"))
 
-  // ---------------------------------------------------------------- 2. client + members
+  // ---------------------------------------------------------------- 2. accounts + people with access
+  const flashText = async (p, re) => {
+    await p.waitForFunction((src) => new RegExp(src).test(document.querySelector("[data-admin-flash]")?.textContent ?? ""), re.source, { timeout: 15000 })
+      .catch(async () => { throw new Error(`flash ${re}: ${await p.locator("[data-admin-flash]").innerText().catch(() => "(none)")}`) })
+    return true
+  }
   await page.goto(`${BASE}/admin/clients`)
+  check("nav + page say Accounts", /accounts/i.test(await page.locator('nav[aria-label="Portal admin"] a[aria-current="page"]').innerText())
+    && /^accounts\.$/i.test((await page.locator("h1").first().innerText()).trim()))
+  const firstEmail = `portal-${tag}-first@example.com`
   await sheet(page, "new-client", async (f) => {
     await f.locator('input[name="name"]').fill(`Verify Client ${tag}`)
     await f.locator('input[name="type"]').fill("Corporate")
+    await f.locator('input[name="invite_name"]').fill("Verify First")
+    await f.locator('input[name="invite_email"]').fill(firstEmail)
+    await f.locator('input[name="invite_now"]').check()
   })
   await page.waitForURL(/\/admin\/clients\/[0-9a-f-]{36}$/)
   const clientId = page.url().split("/").pop()
   created.clients.push(clientId)
-  check("new client created + opened", (await page.locator(`[data-admin-client-page="${clientId}"]`).count()) === 1)
+  check("new account created + opened", (await page.locator(`[data-admin-client-page="${clientId}"]`).count()) === 1)
+  check("New account → Invite to portal now: invite sent (dry run), shown after redirect", await flashText(page, /Invite sent to .*first.*dry run/))
+  const firstProfile = must(await admin.from("profiles").select("id, full_name").eq("email", firstEmail), "first profile")
+  if (firstProfile[0]) created.users.push(firstProfile[0].id)
+  check("invited contact is a login on the account, with their name", firstProfile[0]?.full_name === "Verify First"
+    && must(await admin.from("client_members").select("user_id").eq("client_id", clientId).eq("user_id", firstProfile[0].id), "m").length === 1)
+  const firstRow = page.locator(`[data-admin-member="${firstEmail}"]`)
+  check("people row: name, email, Invited status + date", (await firstRow.innerText()).includes("Verify First")
+    && (await firstRow.locator('[data-admin-member-status="invited"]').count()) === 1 && /Invited [A-Z][a-z]{2} \d/.test(await firstRow.locator("[data-admin-member-when]").innerText()))
+  check("bill-to defaults to the first invited person", (await page.locator("[data-admin-billto-email]").innerText()) === firstEmail
+    && (await firstRow.locator("[data-admin-billto-tag]").count()) === 1)
 
   await sheet(page, "edit-client", async (f) => { await f.locator('input[name="type"]').fill(`${SECRET} type`) })
-  check("client type saved (admin-only)", must(await admin.from("clients").select("type").eq("id", clientId).single(), "type").type === `${SECRET} type`)
+  check("account type saved (admin-only)", must(await admin.from("clients").select("type").eq("id", clientId).single(), "type").type === `${SECRET} type`)
 
-  const member = page.locator('form[data-admin-form="add-member"]')
+  const invite = (email, name = "") => sheet(page, "add-member", async (f) => {
+    await f.locator('input[name="name"]').fill(name)
+    await f.locator('input[name="email"]').fill(email)
+  })
   const newEmail = `portal-${tag}-new@example.com`
-  await member.locator('button[type="submit"]:not([disabled])').waitFor()
-  await member.locator('input[name="email"]').fill(newEmail)
-  await member.locator('button[type="submit"]').click()
-  await member.locator("[data-admin-ok]").waitFor()
-  check("invite (dry run) for a new person", /Invite sent .*dry run/.test(await member.locator("[data-admin-ok]").innerText()))
-  const newProfile = must(await admin.from("profiles").select("id").eq("email", newEmail), "new profile")
+  await invite(newEmail, "Verify New")
+  check("Invite to portal (name + email): invite sent (dry run)", await flashText(page, /Invite sent to .*new.*dry run/))
+  const newProfile = must(await admin.from("profiles").select("id, full_name").eq("email", newEmail), "new profile")
   if (newProfile[0]) created.users.push(newProfile[0].id)
-  check("invited person is a member", newProfile.length === 1 && must(await admin.from("client_members").select("user_id").eq("client_id", clientId).eq("user_id", newProfile[0].id), "m").length === 1)
+  check("invited person is a login with their name", newProfile.length === 1 && newProfile[0].full_name === "Verify New"
+    && must(await admin.from("client_members").select("user_id").eq("client_id", clientId).eq("user_id", newProfile[0].id), "m").length === 1)
 
-  await member.locator('button[type="submit"]:not([disabled])').waitFor()
-  await member.locator('input[name="email"]').fill(existingEmail.toUpperCase())
-  await member.locator('button[type="submit"]').click()
-  await page.waitForFunction(() => /already had a portal login/.test(document.querySelector("[data-admin-ok]")?.textContent ?? ""), null, { timeout: 15000 })
-    .catch(async () => { throw new Error(`link existing: ${await member.innerText()}`) })
-  check("existing portal user linked (sign-in link, dry run)", true)
-  await member.locator('button[type="submit"]:not([disabled])').waitFor()
-  await member.locator('input[name="email"]').fill(existingEmail)
-  await member.locator('button[type="submit"]').click()
-  await page.waitForFunction(() => /already a member/.test(document.querySelector("[data-admin-ok]")?.textContent ?? ""), null, { timeout: 15000 })
-    .catch(async () => { throw new Error(`add twice: ${await member.innerText()}`) })
-  check("adding twice says already a member", true)
-  await member.locator('button[type="submit"]:not([disabled])').waitFor()
-  await member.locator('input[name="email"]').fill("not-an-email")
-  await member.locator('input[name="email"]').evaluate((el) => { el.type = "text" })
-  await member.locator('button[type="submit"]').click()
-  await page.waitForFunction(() => /valid email/.test(document.querySelector('form[data-admin-form="add-member"] [data-admin-error]')?.textContent ?? ""))
-  check("invalid email rejected server-side", true)
+  await invite(existingEmail.toUpperCase())
+  check("existing portal user linked (sign-in link, dry run)", await flashText(page, /already had a portal login/))
+  await invite(existingEmail)
+  check("inviting twice says already has access", await flashText(page, /already has access/))
+  {
+    await page.locator('[data-admin-open="add-member"]').click()
+    const f = page.locator('dialog[open] form[data-admin-form="add-member"]')
+    check("reopened sheet doesn't show the previous result", (await f.locator("[data-admin-ok], [data-admin-error]").count()) === 0)
+    await f.evaluate((el) => { el.noValidate = true })
+    await f.locator('input[name="email"]').fill("not-an-email")
+    await f.locator('button[type="submit"]').click()
+    await f.locator("[data-admin-error]", { hasText: "valid email" }).waitFor({ timeout: 15000 })
+      .catch(async () => { throw new Error(`invalid email: ${await f.innerText()} | ${await f.locator('input[name="email"]').evaluate((el) => `${el.type} ${el.validity.valid}`)}`) })
+    check("invalid email rejected server-side", true)
+    await f.getByRole("button", { name: "Cancel" }).click()
+  }
+
+  const newRow = page.locator(`[data-admin-member="${newEmail}"]`)
+  await newRow.locator('[data-admin-action="member-resend"]').click()
+  await newRow.locator("[data-admin-ok]").waitFor({ timeout: 15000 })
+  check("Resend to someone who never signed in re-sends the invite (dry run)", /Invite re-sent to .*dry run/.test(await newRow.locator("[data-admin-ok]").innerText()))
+
+  const apEmail = `ap-${tag}@example.com`
+  await sheet(page, "billing-email", async (f) => { await f.locator('input[name="billing_email"]').fill(apEmail) })
+  check("bill-to override saved + shown", must(await admin.from("clients").select("billing_email").eq("id", clientId).single(), "b").billing_email === apEmail
+    && (await page.locator("[data-admin-billto-email]").innerText()) === apEmail && (await page.locator("[data-admin-billto-tag]").count()) === 0)
+  await sheet(page, "billing-email", async (f) => { await f.locator('input[name="billing_email"]').fill("") })
+  check("blank bill-to goes back to the first invited person", must(await admin.from("clients").select("billing_email").eq("id", clientId).single(), "b").billing_email === null
+    && (await page.locator("[data-admin-billto-email]").innerText()) === firstEmail)
+
   await settle(page)
   page.once("dialog", (d) => d.accept())
-  await page.locator(`[data-admin-member="${newEmail}"] [data-admin-action="member-remove"]`).click()
+  await newRow.locator('[data-admin-action="member-remove"]').click()
   await settle(page)
-  check("remove member", must(await admin.from("client_members").select("user_id").eq("client_id", clientId), "members").length === 1)
+  check("remove person", must(await admin.from("client_members").select("user_id").eq("client_id", clientId), "members").length === 2
+    && (await page.locator(`[data-admin-member="${newEmail}"]`).count()) === 0)
 
   // ---------------------------------------------------------------- 3. events + deal fields
   await page.goto(`${BASE}/admin/clients/${clientId}/events`)
@@ -436,6 +471,84 @@ try {
     check("client payments: Zelle deposit Paid, final scheduled, no Pay now before an invoice", rowStates.join(",") === "paid,scheduled" && (await cp.locator("[data-portal-pay]").count()) === 0, rowStates.join(","))
     check("client payments: no manual payment instructions", !/zelle|venmo|instructions/i.test(await cp.locator("main").innerText()))
     await cctx.close()
+  }
+
+  // ---------------------------------------------------------------- 9b. accounts after sign-in, New deal invite, screenshots
+  {
+    await page.goto(`${BASE}/admin/clients/${clientId}`)
+    await settle(page)
+    const exRow = page.locator(`[data-admin-member="${existingEmail}"]`)
+    check("signed-in login shows Active + last sign-in", (await exRow.locator('[data-admin-member-status="active"]').count()) === 1
+      && /Last sign-in [A-Z][a-z]{2} \d/.test(await exRow.locator("[data-admin-member-when]").innerText()))
+    await exRow.locator('[data-admin-action="member-resend"]').click()
+    await exRow.locator("[data-admin-ok]").waitFor({ timeout: 15000 })
+    check("Resend to an active login sends a magic sign-in link (dry run)", /Sign-in link sent to .*dry run/.test(await exRow.locator("[data-admin-ok]").innerText()))
+
+    // New deal: ticked with no email → nothing created; ticked with an email → deal + invite.
+    await page.goto(`${BASE}/admin/events`)
+    await page.locator('[data-admin-open="new-deal"]').click()
+    const nd = page.locator('dialog[open] form[data-admin-form="new-deal"]')
+    await nd.locator('select[name="client_id"]').selectOption(clientId)
+    await nd.locator('input[name="name"]').fill(`Invite Deal ${tag}`)
+    await nd.locator('input[name="invite_now"]').check()
+    await nd.locator('button[type="submit"]').click()
+    await nd.locator("[data-admin-error]", { hasText: "contact's email" }).waitFor()
+    check("New deal: invite ticked without email is refused, nothing created",
+      must(await admin.from("events").select("id").eq("name", `Invite Deal ${tag}`), "e").length === 0)
+    check("New deal: refused form keeps what was typed", (await nd.locator('input[name="name"]').inputValue()) === `Invite Deal ${tag}`
+      && (await nd.locator('select[name="client_id"]').inputValue()) === clientId && (await nd.locator('input[name="invite_now"]').isChecked()))
+    const dealEmail = `portal-${tag}-deal@example.com`
+    await nd.locator('input[name="invite_name"]').fill("Verify Deal")
+    await nd.locator('input[name="invite_email"]').fill(dealEmail)
+    await nd.locator('button[type="submit"]').click()
+    await page.waitForURL(/\/admin\/clients\/[0-9a-f-]{36}\/events\?event=/, { timeout: 15000, waitUntil: "commit" })
+      .catch(async () => { throw new Error(`new deal + invite: ${page.url()} ${await nd.innerText().catch(() => "(closed)")}`) })
+    check("New deal → Invite to portal now: deal created, invite sent (dry run)", await flashText(page, /Invite sent to .*deal.*dry run/))
+    const dealProfile = must(await admin.from("profiles").select("id").eq("email", dealEmail), "deal profile")
+    if (dealProfile[0]) created.users.push(dealProfile[0].id)
+    check("New deal invite: login added to the deal's account", dealProfile.length === 1
+      && must(await admin.from("client_members").select("user_id").eq("client_id", clientId).eq("user_id", dealProfile[0].id), "m").length === 1)
+
+    if (SHOTS) {
+      mkdirSync(SHOTS, { recursive: true })
+      const state = await ctx.storageState()
+      for (const [w, h, scale] of [[390, 844, 3], [1440, 900, 1]]) {
+        const sctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: scale, isMobile: w < 500, hasTouch: w < 500, storageState: state })
+        const sp = await sctx.newPage()
+        await sp.goto(`${BASE}/admin/clients`)
+        await settle(sp)
+        await sp.screenshot({ path: `${SHOTS}/accounts-list-${w}.png` })
+        await sp.locator('[data-admin-open="new-client"]').click()
+        await sp.locator('dialog[open] input[name="invite_now"]').check()
+        await sp.locator('dialog[open] input[name="invite_name"]').fill("Jordan Lee")
+        await sp.locator('dialog[open] input[name="invite_email"]').fill("president@example.edu")
+        await sp.waitForTimeout(300)
+        await sp.screenshot({ path: `${SHOTS}/new-account-invite-${w}.png` })
+        await sp.goto(`${BASE}/admin/clients/${clientId}`)
+        await settle(sp)
+        const people = sp.locator("[data-admin-members]")
+        await people.scrollIntoViewIfNeeded()
+        await sp.locator('[data-admin-open="add-member"]').click()
+        const f = sp.locator('dialog[open] form[data-admin-form="add-member"]')
+        const shotEmail = `portal-${tag}-shot${w}@example.com`
+        await f.locator('input[name="name"]').fill(w < 500 ? "Sam Rivera" : "Alex Kim")
+        await f.locator('input[name="email"]').fill(shotEmail)
+        await sp.waitForTimeout(300)
+        await sp.screenshot({ path: `${SHOTS}/invite-sheet-${w}.png` })
+        await f.locator('button[type="submit"]').click()
+        await flashText(sp, /Invite sent to/)
+        const shotProfile = must(await admin.from("profiles").select("id").eq("email", shotEmail), "shot profile")
+        if (shotProfile[0]) created.users.push(shotProfile[0].id)
+        await sp.waitForTimeout(500)
+        await sp.screenshot({ path: `${SHOTS}/invite-sent-${w}.png` })
+        await sp.screenshot({ path: `${SHOTS}/account-page-${w}.png`, fullPage: true })
+        await people.screenshot({ path: `${SHOTS}/account-people-${w}.png` })
+        await sp.locator('[data-admin-open="billing-email"]').click()
+        await sp.waitForTimeout(300)
+        await sp.screenshot({ path: `${SHOTS}/billto-sheet-${w}.png` })
+        await sctx.close()
+      }
+    }
   }
 
   // ---------------------------------------------------------------- 10. phones + screenshots

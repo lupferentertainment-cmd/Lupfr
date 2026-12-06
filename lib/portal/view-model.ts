@@ -70,6 +70,40 @@ export function sortEvents<T extends Pick<ClientEventRow, "date" | "name">>(even
   return [...events].sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.name.localeCompare(b.name))
 }
 
+/** Academic term of a YYYY-MM-DD date: Spring Jan–May, Summer Jun–Jul, Fall Aug–Dec. `order` sorts terms. */
+export function semesterOf(date: string): { label: string; order: number } {
+  const year = Number(date.slice(0, 4))
+  const month = Number(date.slice(5, 7))
+  const [term, idx] = month <= 5 ? ["Spring", 0] : month <= 7 ? ["Summer", 1] : ["Fall", 2]
+  return { label: `${term} ${year}`, order: year * 10 + (idx as number) }
+}
+
+export type SemesterGroup<T> = { label: string; upcoming: boolean; events: T[] }
+
+/**
+ * Event switcher groups (owner, 2026-12-05): semesters that still have an event on/after `today` first (soonest
+ * first), then "Date TBD", then past semesters (most recent first). Events inside a group run by date.
+ */
+export function semesterGroups<T extends Pick<ClientEventRow, "date" | "name">>(events: T[], today: string): SemesterGroup<T>[] {
+  const byTerm = new Map<number, { label: string; events: T[] }>()
+  const tbd: T[] = []
+  for (const e of sortEvents(events)) {
+    if (!e.date || !DATE_RE.test(e.date)) { tbd.push(e); continue }
+    const s = semesterOf(e.date)
+    const g = byTerm.get(s.order) ?? { label: s.label, events: [] }
+    g.events.push(e)
+    byTerm.set(s.order, g)
+  }
+  const terms = [...byTerm.entries()].map(([order, g]) => ({ order, label: g.label, events: g.events, upcoming: g.events.some((e) => e.date! >= today) }))
+  const upcoming = terms.filter((t) => t.upcoming).sort((a, b) => a.order - b.order)
+  const past = terms.filter((t) => !t.upcoming).sort((a, b) => b.order - a.order)
+  return [
+    ...upcoming.map(({ label, events }) => ({ label, upcoming: true, events })),
+    ...(tbd.length ? [{ label: "Date TBD", upcoming: true, events: tbd }] : []),
+    ...past.map(({ label, events }) => ({ label, upcoming: false, events })),
+  ]
+}
+
 export type StepView = { name: string; status: StepStatus; index: number }
 
 export function planningSteps(steps: StepStatus[] | null | undefined): StepView[] {

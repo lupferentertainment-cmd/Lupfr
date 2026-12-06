@@ -82,7 +82,12 @@ async function makeClient(label, { marker, nice }) {
     client_id: c.id, name: `${marker ? `${marker} ` : ""}Spring Rooftop Launch`, brand: "HIGH//RISE", sales_stage: "discovery", date: day(140),
     time_note: "Evening", location: "Los Angeles", steps: ["done", "doing", "todo", "todo", "todo", "todo", "todo", "todo"],
   }).select(), "event 2")
-  for (const e of [ev, ev2]) {
+  // A wrapped event ~110 days ago: the switcher puts its (past) semester after the upcoming ones.
+  const [ev3] = must(await admin.from("events").insert({
+    client_id: c.id, name: `${marker ? `${marker} ` : ""}Fall Kickoff Mixer`, brand: "IN//SIDE", sales_stage: "wrapped", date: day(-110),
+    time_note: "Night", location: "Los Angeles", steps: ["done", "done", "done", "done", "done", "done", "done", "done"],
+  }).select(), "event 3")
+  for (const e of [ev, ev2, ev3]) {
     must(await admin.from("event_private").insert({
       event_id: e.id, value: DEAL_VALUE, value_note: `${SECRET} value note`, contact: `${SECRET} contact`,
       owner: `${SECRET} owner`, status: `${SECRET} status note`, next_action: `${SECRET} next action`,
@@ -276,6 +281,14 @@ try {
     await grab(page, `/client/events?event=${A.event2.id}`)
     check("events 2: unsigned contract is the next step", (await page.locator("[data-portal-next-text]").innerText()).trim() === "Your contract is being prepared"
       && (await page.locator("[data-portal-next-label]").innerText()).trim().toUpperCase() === "NEXT STEP")
+    const groups = await page.locator("[data-portal-semester]").evaluateAll((els) => els.map((g) => ({
+      label: g.dataset.portalSemester, past: g.classList.contains("past"), names: [...g.querySelectorAll(".chip")].map((c) => c.textContent.trim()),
+    })))
+    check("events: switcher grouped by semester, upcoming first, past last",
+      groups.length >= 2 && groups.every((g) => /^(Spring|Summer|Fall) \d{4}$/.test(g.label))
+      && groups[0].names[0].includes("Harbor Lights Gala") && !groups[0].past
+      && groups.at(-1).past && groups.at(-1).names.some((n) => n.includes("Fall Kickoff Mixer"))
+      && groups.flatMap((g) => g.names).length === 3, JSON.stringify(groups))
     const ov = await grab(page, "/client")
     check("overview: strip + remaining $7,000", (await page.locator("[data-portal-status]").count()) === 1 && (await page.locator("[data-portal-remaining]").innerText()).trim() === "$7,000")
     assertNever("overview (phase 4)", [ov.raw, ov.dom])

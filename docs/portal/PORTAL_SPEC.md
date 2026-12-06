@@ -80,6 +80,13 @@ Only booked clients go into the portal. Prospects and the sales pipeline can be 
 - Deploy with the repo's existing flow (`ship:dev` preview → `promote:prod`); add env vars in Vercel for Preview and Production.
 - Out of v1: Stripe webhooks/auto-mark-paid, e-signature, Google Drive mirror, AI update queue.
 
+## Accounts (owner, 2026-12-05)
+- "Clients" are called **Accounts** in /admin (nav, list, account page, deal form). An account = one organization (e.g. a fraternity chapter) with many events and many logins. Table/URL names stay `clients`.
+- Account page → **People with access**: "Invite to portal" (name + email → LUPFR email with a magic sign-in link, no password), each person's status (Invited · date / Active · last sign-in), **Resend** and **Remove** (confirm).
+- "+ New account" and "+ New deal": contact name + email with an **Invite to portal now** checkbox.
+- Every login on an account sees all of that account's events, never another account's. /client/events groups the event switcher by semester (Spring Jan–May, Summer Jun–Jul, Fall Aug–Dec): semesters with an upcoming event first (soonest first), then "Date TBD", then past semesters (most recent first).
+- **Stripe bill-to:** the first person invited, unless the owner sets a per-account email (`clients.billing_email`, migration 0007).
+
 ## Stripe payments + event status (2026-12-05)
 
 Owner build spec (phases 1–5). Scope rule: the portal holds **event status, contract value, payment schedule and

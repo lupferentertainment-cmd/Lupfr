@@ -12,7 +12,7 @@ export default async function AdminClientLayout({ children, params }: { children
   return (
     <>
       <div className="cbar" data-admin-client-page={client.id}>
-        <Link className="back" href="/admin">← Dashboard</Link>
+        <Link className="back" href="/admin/clients">← Accounts</Link>
         <b>{client.name}</b>
         {client.type ? <span className="pill">{client.type}</span> : null}
         <ClientTabs clientId={client.id} />

@@ -514,3 +514,30 @@
 .pt .cx-act .btn{min-height:40px}
 .pt .cx-tl li{grid-template-columns:56px minmax(0,1fr)}
 }
+/* Client event switcher grouped by semester (2026-12-05). */
+.pt .semtabs{display:flex;flex-direction:column;gap:10px}
+.pt .semgroup{display:flex;flex-direction:column;gap:6px}
+.pt .semgroup.past .chip:not(.on){opacity:.7}
+/* Accounts (admin, 2026-12-05): people with access, bill-to, invite fields, one-shot flash. */
+.pt .member .mstatus{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pt .member .mstatus small{display:inline;color:var(--mute);font-size:13px}
+.pt .member .macts{display:flex;gap:8px}
+.pt .act-result:empty{display:none}
+.pt .act-result{flex-basis:100%;text-align:right}
+.pt .row.billto{margin-top:6px;border-top:1px solid var(--line)}
+.pt .row.billto .lbl{display:block;margin-bottom:2px}
+.pt fieldset.invitebox{border:1px solid var(--line);border-radius:10px;padding:12px 14px 14px;margin:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+.pt fieldset.invitebox legend{padding:0 6px}
+.pt fieldset.invitebox .grid2{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+.pt fieldset.invitebox .grid2>*{min-width:0}
+.pt fieldset.invitebox input:not([type=checkbox]){width:100%;min-width:0;box-sizing:border-box}
+.pt fieldset.invitebox label.check{flex-direction:row;align-items:center;gap:10px;font-size:15px;color:var(--ink)}
+.pt fieldset.invitebox label.check input{width:20px;height:20px;min-height:0;flex:none;margin:0;padding:0;accent-color:var(--gold)}
+.pt .flash{position:fixed;right:24px;bottom:24px;z-index:50;max-width:min(460px,calc(100vw - 32px));display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card);border:1px solid rgba(201,168,105,.6);border-radius:10px;padding:12px 14px;margin:0;color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.pt .flash .lnk{background:none;border:0;color:var(--mute);cursor:pointer;font-size:14px}
+@media(max-width:760px){
+.pt .member .mstatus{order:2;flex-basis:100%}
+.pt .member .macts{order:3}
+.pt .act-result{order:4;text-align:left}
+.pt .flash{left:16px;right:16px;max-width:none;bottom:calc(96px + env(safe-area-inset-bottom))}
+}

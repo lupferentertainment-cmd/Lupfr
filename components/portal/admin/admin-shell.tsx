@@ -2,6 +2,7 @@ import Image from "next/image"
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { AdminLogoutButton } from "@/components/admin/logout-button"
+import { AdminFlash } from "@/components/portal/admin/action-form"
 import { AdminCrumb, AdminNav } from "@/components/portal/admin/admin-nav"
 
 /** Portal admin layout: the client portal's `.pt` shell with admin sections (prototype admin role). */
@@ -34,6 +35,7 @@ export function AdminShell({ username, configured, children }: { username: strin
             </span>
           </div>
           <div className="wrap" id="view">
+            <AdminFlash />
             {configured ? children : (
               <section className="card" data-admin-portal-unconfigured>
                 <h2>Client portal not configured.</h2>

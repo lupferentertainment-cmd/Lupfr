@@ -9,7 +9,7 @@ let pathname = "/admin"
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }), usePathname: () => pathname }))
 vi.mock("@/app/admin/(authed)/(portal)/actions", () => ({}))
 
-import { ActionButton, ActionForm, AutoSelect, SheetForm } from "@/components/portal/admin/action-form"
+import { ActionButton, ActionForm, AdminFlash, AutoSelect, SheetForm } from "@/components/portal/admin/action-form"
 import { AdminCrumb, AdminNav, adminNavKey } from "@/components/portal/admin/admin-nav"
 
 beforeAll(() => {
@@ -36,7 +36,8 @@ describe("admin nav", () => {
     expect(screen.getByText("Payments", { selector: "b" })).toBeInTheDocument()
     pathname = "/admin/clients/abc"
     rerender(<><AdminNav /><AdminCrumb /></>)
-    expect(screen.getByText("Client", { selector: "b" })).toBeInTheDocument()
+    expect(screen.getByText("Account", { selector: "b" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { current: "page" })).toHaveTextContent("Accounts")
     pathname = "/admin"
     rerender(<AdminCrumb />)
     expect(screen.getByText("Dashboard", { selector: "b" })).toBeInTheDocument()
@@ -87,6 +88,49 @@ describe("admin action widgets", () => {
     expect((action.mock.calls[0][0] as FormData).get("id")).toBe("t1")
     await waitFor(() => expect(btn).toHaveAttribute("title", "That item no longer exists."))
     vi.unstubAllGlobals()
+  })
+
+  it("redirect message carries to the destination page as a flash, then clears", async () => {
+    window.sessionStorage.clear()
+    pathname = "/admin/clients"
+    const action = vi.fn().mockResolvedValue({ ok: true, message: "Invite sent to a@b.co.", redirectTo: "/admin/clients/9?x=1" })
+    const { rerender } = render(<><AdminFlash /><SheetForm label="+ New account" title="New account" action={action} testId="na"><input name="name" defaultValue="Acme" /></SheetForm></>)
+    await act(async () => { fireEvent.submit(document.querySelector("dialog form")!) })
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/admin/clients/9?x=1"))
+    expect(document.querySelector("[data-admin-flash]")).toBeNull() // not on the source page
+    pathname = "/clients/9" // admin.lupfr.com host: same page without the /admin prefix
+    rerender(<AdminFlash />)
+    expect(screen.getByRole("status")).toHaveTextContent("Invite sent to a@b.co.")
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Dismiss" })) })
+    expect(document.querySelector("[data-admin-flash]")).toBeNull()
+    window.sessionStorage.setItem("lupfr-admin-flash", JSON.stringify({ from: "/x", path: "/clients/9", message: "old" }))
+    pathname = "/payments"
+    rerender(<AdminFlash />)
+    await waitFor(() => expect(window.sessionStorage.getItem("lupfr-admin-flash")).toBeNull())
+    window.sessionStorage.setItem("lupfr-admin-flash", "{not json")
+    rerender(<AdminFlash />)
+    expect(document.querySelector("[data-admin-flash]")).toBeNull()
+  })
+
+  it("SheetForm keeps what was typed when the server refuses it, and clears a stale error on reopen", async () => {
+    const action = vi.fn().mockResolvedValue({ ok: false, error: "Enter the contact's email to invite them to the portal." })
+    render(<SheetForm label="+ New deal" title="New deal" action={action} testId="nd"><input name="name" defaultValue="" /></SheetForm>)
+    fireEvent.click(screen.getByRole("button", { name: "+ New deal" }))
+    const input = document.querySelector('dialog input[name="name"]') as HTMLInputElement
+    fireEvent.change(input, { target: { value: "Spring Formal" } })
+    await act(async () => { fireEvent.submit(document.querySelector("dialog form")!) })
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("contact's email"))
+    expect(input.value).toBe("Spring Formal")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    fireEvent.click(screen.getByRole("button", { name: "+ New deal" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("ActionButton showResult renders the outcome inline (Resend)", async () => {
+    const action = vi.fn().mockResolvedValue({ ok: true, message: "Sign-in link sent to a@b.co." })
+    render(<ActionButton action={action} fields={{ user_id: "u1" }} ariaLabel="Resend" showResult>Resend</ActionButton>)
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Resend" })) })
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Sign-in link sent to a@b.co."))
   })
 
   it("AutoSelect saves on change", async () => {

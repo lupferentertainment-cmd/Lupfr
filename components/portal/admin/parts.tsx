@@ -39,15 +39,33 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 const dv = (v: string | number | null | undefined) => (v == null ? "" : String(v))
 
+/**
+ * Contact name + email with an "Invite to portal now" checkbox (New account / New deal). The invite only goes
+ * out when the box is ticked; the account/deal is saved either way.
+ */
+export function InviteFields() {
+  return (
+    <fieldset className="invitebox" data-admin-invite-fields>
+      <legend className="lbl">Portal contact</legend>
+      <div className="grid2" style={{ gap: 12 }}>
+        <Field label="Contact name"><input name="invite_name" maxLength={120} autoComplete="off" /></Field>
+        <Field label="Contact email"><input name="invite_email" type="email" autoComplete="off" placeholder="name@school.edu" /></Field>
+      </div>
+      <label className="check"><input type="checkbox" name="invite_now" /> Invite to portal now</label>
+      <small style={{ color: "var(--mute)" }}>Sends a LUPFR sign-in email (magic link, no password). They&apos;ll see every event on this account.</small>
+    </fieldset>
+  )
+}
+
 /** All event fields (public + admin-only). Used by "New deal" and "Edit event". */
 export function EventFields({ event, clients }: { event?: AdminEvent; clients?: Pick<ClientRow, "id" | "name">[] }) {
   const p = event?.private
   return (
     <>
       {clients ? (
-        <Field label="Client">
+        <Field label="Account">
           <select name="client_id" required defaultValue="">
-            <option value="" disabled>Pick a client…</option>
+            <option value="" disabled>Pick an account…</option>
             {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
@@ -69,6 +87,7 @@ export function EventFields({ event, clients }: { event?: AdminEvent; clients?: 
         <Field label="Date"><input name="date" type="date" defaultValue={dv(event?.date)} /></Field>
         <Field label="Deal value $ (admin only)"><input name="value" inputMode="decimal" defaultValue={dv(p?.value)} placeholder="Blank = no budget yet" /></Field>
       </div>
+      {event ? null : <InviteFields />}
       <details>
         <summary className="lbl gold" style={{ cursor: "pointer", padding: "8px 0" }}>Event details (client sees)</summary>
         <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 10 }}>

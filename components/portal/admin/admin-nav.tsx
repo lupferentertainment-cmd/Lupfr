@@ -11,7 +11,8 @@ export const ADMIN_NAV = [
   { key: "todos", href: "/admin/todos", label: "To-dos", short: "To-dos" },
   { key: "payments", href: "/admin/payments", label: "Payments", short: "Pay" },
   { key: "messages", href: "/admin/inbox", label: "Inbox", short: "Inbox" },
-  { key: "clients", href: "/admin/clients", label: "Clients", short: "Clients" },
+  // "Accounts" (owner, 2026-12-05): one organization, many events, many logins. URL + table stay `clients`.
+  { key: "clients", href: "/admin/clients", label: "Accounts", short: "Accounts" },
 ] as const
 
 /** Handles both hosts: lupfr.com/admin/x and admin.lupfr.com/x (rewritten to /admin/x by proxy.ts). */
@@ -43,7 +44,7 @@ export function AdminCrumb() {
   const pathname = usePathname() ?? "/admin"
   const key = adminNavKey(pathname)
   if (key === "overview") return <div className="crumb"><b>Dashboard</b></div>
-  if (key === "clients" && /\/clients\/[^/]+/.test(pathname)) return <div className="crumb"><Link href="/admin">Dashboard</Link> / <Link href="/admin/clients">Clients</Link> / <b>Client</b></div>
+  if (key === "clients" && /\/clients\/[^/]+/.test(pathname)) return <div className="crumb"><Link href="/admin">Dashboard</Link> / <Link href="/admin/clients">Accounts</Link> / <b>Account</b></div>
   const label = ADMIN_NAV.find((n) => n.key === key)?.label ?? PAGE_LABEL[pathname.replace(/^(?!\/admin)/, "/admin")] ?? "Settings"
   return <div className="crumb"><Link href="/admin">Dashboard</Link> / <b>{label}</b></div>
 }

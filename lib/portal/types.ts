@@ -35,7 +35,8 @@ export type ProfileRow = {
   updated_at: string
 }
 
-export type ClientRow = { id: string; name: string; type: string | null; created_at: string; updated_at: string }
+/** An account (organization). `billing_email` (0007) is admin-only: Stripe bill-to override. */
+export type ClientRow = { id: string; name: string; type: string | null; billing_email?: string | null; created_at: string; updated_at: string }
 
 export type ClientMemberRow = { client_id: string; user_id: string; created_at: string }
 

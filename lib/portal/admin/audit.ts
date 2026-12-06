@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 /** One `audit_log` row per admin write (insert-only table; admin-only, no client grant). */
 export type AuditEntry = {
   actor: string
-  action: "insert" | "update" | "delete" | "invite"
+  action: "insert" | "update" | "delete" | "invite" | "resend"
   table: string
   rowId: string | null
   before?: Record<string, unknown> | null

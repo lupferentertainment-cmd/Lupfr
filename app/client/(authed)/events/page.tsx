@@ -5,7 +5,9 @@ import { EmptyBox } from "@/components/portal/portal-shell"
 import { PlanHead, Tracker } from "@/components/portal/tracker"
 import { PaymentsCard, StatusCard, Timeline } from "@/components/portal/event-money"
 import { getPortalContext, loadEventMoney, loadEvents, loadServiceRequests, loadServices } from "@/lib/portal/data"
-import { appleMapsUrl, formatDate, liveRequests, primaryEvent, requestLabel, safeHttpsUrl, sortEvents, todayInPortalTz } from "@/lib/portal/view-model"
+import {
+  appleMapsUrl, formatDate, liveRequests, primaryEvent, requestLabel, safeHttpsUrl, semesterGroups, sortEvents, todayInPortalTz,
+} from "@/lib/portal/view-model"
 import type { ClientEventRow } from "@/lib/portal/types"
 
 export const metadata: Metadata = { title: "Events" }
@@ -37,11 +39,19 @@ export default async function PortalEventsPage({ searchParams }: { searchParams:
     <>
       {events.length > 1 ? (
         // Not a <nav>: portal.css turns every nav into the phone bottom tab bar.
-        <div className="tabs" role="navigation" aria-label="Your events" data-portal-event-tabs>
-          {events.map((e) => (
-            <Link key={e.id} href={`/client/events?event=${e.id}`} className={`chip${e.id === event.id ? " on" : ""}`} aria-current={e.id === event.id ? "page" : undefined} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
-              {e.name}
-            </Link>
+        // Grouped by semester (owner, 2026-12-05): upcoming semesters first, then Date TBD, then past.
+        <div className="semtabs" role="navigation" aria-label="Your events" data-portal-event-tabs>
+          {semesterGroups(events, today).map((g) => (
+            <div className={`semgroup${g.upcoming ? "" : " past"}`} key={g.label} data-portal-semester={g.label}>
+              <span className="lbl">{g.label}</span>
+              <div className="tabs">
+                {g.events.map((e) => (
+                  <Link key={e.id} href={`/client/events?event=${e.id}`} className={`chip${e.id === event.id ? " on" : ""}`} aria-current={e.id === event.id ? "page" : undefined} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
+                    {e.name}
+                  </Link>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       ) : null}
