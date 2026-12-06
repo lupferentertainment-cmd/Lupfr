@@ -44,7 +44,8 @@ const SECRET = `ADMINONLY${randomBytes(4).toString("hex")}` // marker inside eve
 const B_MARK = `BONLY${randomBytes(4).toString("hex")}` // marker inside every client-B value
 const DEAL_VALUE = 98765.43
 const INTERNAL_HOST = `internal-${randomBytes(3).toString("hex")}.example.com` // host of every internal document link
-const created = { users: [], clients: [] }
+const created = { users: [], clients: [], files: [] }
+const CONTRACT_PDF = `%PDF-1.4\n% LUPFR verify-portal-pages ${tag}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`
 let passed = 0
 const failures = []
 const check = (name, ok, detail = "") => (ok ? passed++ : failures.push(`${name}${detail ? ` — ${detail}` : ""}`))
@@ -95,11 +96,28 @@ async function makeClient(label, { marker, nice }) {
     { client_id: c.id, event_id: ev.id, title: `${SECRET} renegotiate DJ fee`, owner: "lupfr" },
     { client_id: c.id, event_id: ev.id, title: "Approve the run of show", owner: "client", done: true },
   ], { defaultToNull: false }), "todos")
-  must(await admin.from("payments").insert([
-    { client_id: c.id, label: "Deposit", amount: 3000, due: day(-20), paid: true },
-    { client_id: c.id, label: "Second installment", amount: 4500, due: day(15) },
-    { client_id: c.id, label: "Final balance", amount: 2500, due: day(40) },
-  ], { defaultToNull: false }), "payments")
+  // Phase 4: Stripe installments (paid with receipt, invoiced with a Pay link, scheduled, and a void row that
+  // must never show), client-safe + admin-only activity, and a signed contract PDF in the private bucket.
+  const inv = `in_test${randomBytes(6).toString("hex")}`
+  must(await admin.from("payment_installments").insert([
+    { event_id: ev.id, label: "Deposit", amount_cents: 300_000, due_date: day(-20), status: "paid", method: "stripe",
+      stripe_invoice_id: `${inv}a`, livemode: false, amount_paid_cents: 300_000, paid_at: new Date(Date.now() - 19 * 86_400_000).toISOString(),
+      hosted_invoice_url: "https://invoice.stripe.com/i/test-deposit", invoice_pdf_url: "https://pay.stripe.com/invoice/test-deposit/pdf" },
+    { event_id: ev.id, label: "Second installment", amount_cents: 450_000, due_date: day(10), invoice_due_date: day(15), status: "invoiced",
+      method: "stripe", stripe_invoice_id: `${inv}b`, livemode: false, hosted_invoice_url: "https://invoice.stripe.com/i/test-second" },
+    { event_id: ev.id, label: "Final balance", amount_cents: 250_000, due_date: day(40), status: "scheduled" },
+    { event_id: ev.id, label: `${marker || SECRET} voided`.slice(0, 80), amount_cents: 99_900, due_date: day(5), status: "void" },
+  ], { defaultToNull: false }), "installments")
+  must(await admin.from("activity_log").insert([
+    { event_id: ev.id, actor: "system", type: "payment.received", message: "Payment received: Deposit", created_at: new Date(Date.now() - 19 * 86_400_000).toISOString() },
+    { event_id: ev.id, actor: "admin", type: "invoice.sent", message: "Invoice sent: Second installment" },
+    { event_id: ev.id, actor: "admin", type: "admin.note", message: `${SECRET} admin-only note` },
+    { event_id: ev.id, actor: "system", type: "payment.failed", message: `${SECRET} payment failed` },
+  ], { defaultToNull: false }), "activity")
+  const contractPath = `${c.id}/agreement/${ev.id}-signed-test.pdf`
+  must(await admin.storage.from("client-docs").upload(contractPath, new Blob([CONTRACT_PDF], { type: "application/pdf" }), { contentType: "application/pdf" }), "contract upload")
+  created.files.push(contractPath)
+  must(await admin.from("events").update({ contract_status: "signed", signed_at: new Date(Date.now() - 25 * 86_400_000).toISOString(), signed_contract_path: contractPath }).eq("id", ev.id), "contract signed")
   must(await admin.from("documents").insert([
     { client_id: c.id, event_id: ev.id, category: "agreement", name: "Event agreement", kind: "Agreement", status: "awaiting_signature" },
     { client_id: c.id, event_id: ev.id, category: "shared", name: "Run of show (draft)", kind: "Plan", link: "https://example.com/run-of-show" },
@@ -223,11 +241,56 @@ try {
     if (process.env.PORTAL_DEBUG) console.log("js-link context:", g.dom.slice(Math.max(0, g.dom.indexOf("javascript:alert") - 200), g.dom.indexOf("javascript:alert") + 40))
   }
 
-  // 5. Payments: totals.
+  // 5. Payments (Phase 4): strip, next step, balance, schedule, Pay now / Receipt, contract, timeline.
   {
     const g = await grab(page, "/client/payments")
-    check("payments: paid $3,000 of $10,000", g.text.includes("$3,000") && g.text.includes("$10,000"))
-    check("payments: remaining $7,000", g.text.includes("$7,000"))
+    const bal = await page.locator(`[data-portal-payments="${A.event.id}"] [data-portal-balance]`).innerText()
+    check("payments: contracted $10,000 · paid $3,000 · balance $7,000", bal.includes("$10,000") && bal.includes("$3,000") && bal.includes("$7,000"), bal)
+    const strip = await page.locator(`[data-portal-status="${A.event.id}"] [data-portal-strip]`).evaluateAll((els) => els.map((e) => `${e.dataset.portalStrip}:${e.dataset.state}`))
+    check("payments: strip Signed+Deposit done, Payments current, Event future", strip.join(",") === "signed:done,deposit:done,payments:current,event:future", strip.join(","))
+    const labels = (await page.locator(`[data-portal-status="${A.event.id}"] .cx-strip`).innerText()).toUpperCase()
+    check("payments: strip labels", ["SIGNED", "DEPOSIT", "PAYMENTS", "EVENT"].every((l) => labels.includes(l)), labels)
+    const nextText = (await page.locator(`[data-portal-status="${A.event.id}"] [data-portal-next-text]`).innerText()).trim()
+    const d15 = new Date(`${day(15)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+    check("payments: next step = Second installment due <invoice due date>", nextText === `Second installment due ${d15}`, nextText)
+    check("payments: next step Pay › → hosted invoice", (await page.locator(`[data-portal-status="${A.event.id}"] [data-portal-next-pay]`).getAttribute("href")) === "https://invoice.stripe.com/i/test-second")
+    const rows = await page.locator(`[data-portal-payments="${A.event.id}"] [data-portal-installment]`).evaluateAll((els) => els.map((e) => e.dataset.status))
+    check("payments: 3 rows in due order, void hidden", rows.join(",") === "paid,invoiced,scheduled", rows.join(","))
+    check("payments: exactly one Pay now, on the invoiced row", (await page.locator("[data-portal-pay]").count()) === 1 && (await page.locator("[data-portal-pay]").getAttribute("href")) === "https://invoice.stripe.com/i/test-second")
+    check("payments: Receipt on the paid row (invoice PDF)", (await page.locator("[data-portal-receipt]").getAttribute("href")) === "https://pay.stripe.com/invoice/test-deposit/pdf")
+    check("payments: scheduled row shows status, no link", (await page.locator('[data-status="scheduled"] a').count()) === 0)
+    check("payments: no manual instructions", !/zelle|venmo|routing|instructions/i.test(g.text))
+    check("payments: discovery event without contract/schedule skipped", (await page.locator(`[data-portal-payments="${A.event2.id}"]`).count()) === 0)
+    check("payments: contract signed + download", (await page.locator(`[data-portal-contract="${A.event.id}"] [data-portal-contract-download]`).count()) === 1)
+
+    const ev = await grab(page, "/client/events")
+    check("events: status strip + next step", (await page.locator(`[data-portal-status="${A.event.id}"] [data-portal-next-step]`).count()) === 1)
+    const tl = await page.locator("[data-portal-activity]").evaluateAll((els) => els.map((e) => e.dataset.portalActivity))
+    check("events: timeline shows client-safe entries only (newest first)", tl.join(",") === "invoice.sent,payment.received", tl.join(","))
+    assertNever("events (timeline)", [ev.raw, ev.dom])
+    await grab(page, `/client/events?event=${A.event2.id}`)
+    check("events 2: unsigned contract is the next step", (await page.locator("[data-portal-next-text]").innerText()).trim() === "Your contract is being prepared")
+    const ov = await grab(page, "/client")
+    check("overview: strip + remaining $7,000", (await page.locator("[data-portal-status]").count()) === 1 && (await page.locator("[data-portal-remaining]").innerText()).trim() === "$7,000")
+    assertNever("overview (phase 4)", [ov.raw, ov.dom])
+
+    // Contract download: own event → 303 to a short-lived signed URL serving the PDF; anything else → 404.
+    const r = await page.request.get(`${BASE}/api/portal/contract/${A.event.id}`, { maxRedirects: 0 })
+    const loc = r.headers()["location"] ?? ""
+    check("contract: own event → 303 signed URL, no-store", r.status() === 303 && loc.includes("/storage/v1/object/sign/client-docs/") && /no-store/.test(r.headers()["cache-control"] ?? ""), `${r.status()} ${loc.slice(0, 60)}`)
+    const pdf = loc ? await (await fetch(loc)).text() : ""
+    check("contract: signed URL serves the uploaded PDF", pdf.includes(tag))
+    for (const [label, id] of [["other client's event", B.event.id], ["own event without a contract", A.event2.id], ["unknown id", "00000000-0000-4000-8000-000000000000"], ["not a uuid", "x"]]) {
+      const res = await page.request.get(`${BASE}/api/portal/contract/${id}`, { maxRedirects: 0 })
+      check(`contract: ${label} → 404`, res.status() === 404, String(res.status()))
+    }
+    const anon = await browser.newContext()
+    const out = await anon.request.get(`${BASE}/api/portal/contract/${A.event.id}`, { maxRedirects: 0 })
+    check("contract: signed out → 404", out.status() === 404, String(out.status()))
+    await anon.close()
+    const docs = await grab(page, "/client/documents")
+    check("documents: signed contract row links to the download route", (await page.locator(`[data-portal-signed-contract="${A.event.id}"] a`).getAttribute("href")) === `/api/portal/contract/${A.event.id}`)
+    check("documents: no storage path in the page", !docs.raw.includes("/agreement/") && !docs.dom.includes("/agreement/"))
   }
 
   // 6. Messages: post one.
@@ -294,11 +357,24 @@ try {
         }
         if (SHOTS && width === 390) {
           await p.screenshot({ path: `${SHOTS}/${key}-390.png` })
-          if (key === "overview") await p.screenshot({ path: `${SHOTS}/${key}-390-full.png`, fullPage: true })
+          if (["overview", "events", "payments"].includes(key)) {
+            // Full-page capture: park the fixed tab bar at the page bottom so it doesn't land mid-image.
+            const styleEl = await p.addStyleTag({ content: ".pt nav{position:absolute!important;bottom:auto!important;top:calc(100% - 80px)!important}.pt{position:relative}" })
+            await p.screenshot({ path: `${SHOTS}/${key}-390-full.png`, fullPage: true })
+            await styleEl.evaluate((el) => el.remove())
+          }
         }
       }
     }
     await phone.close()
+    if (SHOTS) {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      for (const [key, path] of PAGES.filter(([k]) => ["overview", "events", "payments"].includes(k))) {
+        await page.goto(`${BASE}${path}`)
+        await page.waitForLoadState("networkidle")
+        await page.screenshot({ path: `${SHOTS}/${key}-1440-full.png`, fullPage: true })
+      }
+    }
   }
 
   // 10. Client switcher: only own clients; a foreign id is ignored.
@@ -333,6 +409,7 @@ try {
   if (prevShowPrices !== null) await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true)
   for (const id of created.users) await admin.auth.admin.deleteUser(id).catch(() => {})
   if (created.clients.length) await admin.from("clients").delete().in("id", created.clients)
+  if (created.files.length) await admin.storage.from("client-docs").remove(created.files)
 }
 
 console.log(`verify-portal-pages: ${passed} passed, ${failures.length} failed`)

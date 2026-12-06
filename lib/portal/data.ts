@@ -5,7 +5,8 @@ import { createPortalServerClient } from "@/lib/portal/supabase/server"
 import { getPortalViewer } from "@/lib/portal/viewer"
 import { PORTAL_LOGIN_PATH } from "@/lib/portal/redirect"
 import type {
-  ClientDocumentRow, ClientEventRow, ClientNameRow, ClientPaymentRow, ClientServiceRequestRow, ClientServiceRow, ClientTodoRow, MessageRow,
+  ActivityRow, ClientDocumentRow, ClientEventRow, ClientInstallmentRow, ClientNameRow, ClientServiceRequestRow, ClientServiceRow, ClientTodoRow,
+  MessageRow, PaymentSummaryRow,
 } from "@/lib/portal/types"
 
 /**
@@ -17,9 +18,12 @@ import type {
 export const PORTAL_CLIENT_COOKIE = "portal_client" as const
 
 export const EVENT_COLUMNS =
-  "id, client_id, name, brand, date, time_note, start_time, end_time, venue, address, location, guests, brief, arrival_notes, dress_code, age_policy, ticket_url, day_of_contact, steps, phase, updated_at"
+  "id, client_id, name, brand, date, time_note, start_time, end_time, venue, address, location, guests, brief, arrival_notes, dress_code, age_policy, ticket_url, day_of_contact, steps, phase, updated_at, contract_status, signed_at, has_signed_contract"
 const TODO_COLUMNS = "id, client_id, event_id, title, due, owner, done, created_at"
-const PAYMENT_COLUMNS = "id, client_id, label, amount, due, paid, pay_url, created_at"
+// Stripe payments (Phase 4): client-safe views only (no Stripe ids, payment mode or storage paths in them).
+const INSTALLMENT_COLUMNS = "id, event_id, label, amount_cents, due_date, display_status, pay_url, receipt_url, paid_at, amount_paid_cents, updated_at"
+const SUMMARY_COLUMNS = "event_id, total_contracted_cents, total_paid_cents, balance_cents, next_due_date, next_due_amount_cents, has_overdue, installment_count"
+const ACTIVITY_COLUMNS = "id, event_id, actor, type, message, created_at"
 const DOCUMENT_COLUMNS = "id, client_id, event_id, category, name, kind, status, link, created_by_role, created_at"
 const MESSAGE_COLUMNS = "id, client_id, author_id, author_role, text, created_at"
 const SERVICE_COLUMNS = "id, category, name, subtitle, tiers, sort"
@@ -58,8 +62,30 @@ export const loadEvents = cache(async (clientId: string) =>
 export const loadTodos = cache(async (clientId: string) =>
   must<ClientTodoRow[]>(await (await db()).from("client_todos").select(TODO_COLUMNS).eq("client_id", clientId), "todos"))
 
-export const loadPayments = cache(async (clientId: string) =>
-  must<ClientPaymentRow[]>(await (await db()).from("payments").select(PAYMENT_COLUMNS).eq("client_id", clientId), "payments"))
+/** Payment data for these events (ids come from loadEvents, so already the client's own; RLS re-checks). */
+export type EventMoney = { installments: ClientInstallmentRow[]; summaries: PaymentSummaryRow[]; activity: ActivityRow[] }
+
+export const loadEventMoney = cache(async (eventIdsKey: string): Promise<EventMoney> => {
+  const ids = eventIdsKey ? eventIdsKey.split(",") : []
+  if (!ids.length) return { installments: [], summaries: [], activity: [] }
+  const sb = await db()
+  const [installments, summaries, activity] = await Promise.all([
+    sb.from("client_installments").select(INSTALLMENT_COLUMNS).in("event_id", ids),
+    sb.from("client_payment_summary").select(SUMMARY_COLUMNS).in("event_id", ids),
+    sb.from("client_activity").select(ACTIVITY_COLUMNS).in("event_id", ids).order("created_at", { ascending: false }).limit(200),
+  ])
+  return {
+    installments: must<ClientInstallmentRow[]>(installments, "installments").map((i) => ({ ...i, amount_cents: Number(i.amount_cents), amount_paid_cents: i.amount_paid_cents == null ? null : Number(i.amount_paid_cents) })),
+    summaries: must<PaymentSummaryRow[]>(summaries, "payment summary").map((s) => ({
+      ...s, total_contracted_cents: Number(s.total_contracted_cents), total_paid_cents: Number(s.total_paid_cents), balance_cents: Number(s.balance_cents),
+      next_due_amount_cents: s.next_due_amount_cents == null ? null : Number(s.next_due_amount_cents), installment_count: Number(s.installment_count),
+    })),
+    activity: must<ActivityRow[]>(activity, "activity"),
+  }
+})
+
+/** Stable cache key for a set of events. */
+export const eventKey = (events: { id: string }[]) => events.map((e) => e.id).sort().join(",")
 
 export const loadDocuments = cache(async (clientId: string) =>
   must<ClientDocumentRow[]>(

@@ -6,6 +6,8 @@ All notable project changes are recorded here.
 
 ### Added
 
+- **Client portal Phase 4: Stripe payments view (owner, 2026-12-05).** `/client` now reads `client_installments`, `client_payment_summary` and `client_activity` (the legacy `payments` table is no longer read by client pages). New 4-segment progress strip (Signed · Deposit · Payments · Event) with a Next step box on Overview, Events and Payments; balance card; installment list with **Pay now** (Stripe hosted invoice) and **Receipt**; signed contract download via new `GET /api/portal/contract/[eventId]` (client-session membership check, then a 60s signed URL); client-safe timeline on Events. No manual payment instructions on `/client`. Mobile-first at 390px. `verify-portal-pages` and `verify-portal-admin` cover it.
+
 - **Flat bone primary buttons across the portal (owner, 2026-12-05).** `.btn.pri` / `.btn.au` drop the brass gradient and glow for flat bone (cream hover): Send invoice, + Add installment (desktop; iPhone keeps the text link), + New deal, sheet actions, client Mark done. Sign-in buttons match: new `portalPrimaryButtonClass` for /client/login and the confirm step, and /admin/login. Brass remains on non-button accents.
 
 - **Admin ⋯ sheet tidy-up (owner, 2026-12-05).** Order: Edit → Mark paid → Void → Delete; Void and Delete need a confirm tick. Void now also works on a never-invoiced installment (local only, kept as Void, admin-only "Installment voided" entry). Sheet primaries are flat bone; dialog backdrops are opaque. Stable row order (undated paid rows by paid day, then created, then id). Data: Phi Psi's legacy paid row backfilled to Zelle, paid 2026-11-24 (audit-logged).

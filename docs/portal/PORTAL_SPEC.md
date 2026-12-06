@@ -107,6 +107,17 @@ Stripe payment status only** — no vendor costs, margins, venue agreements, ban
     "Invoice coming before [due date]" with no Pay link.
   - **No manual payment instructions on `/client`** (owner, 2026-12-05): every client payment goes through a Stripe
     invoice. This replaces the earlier "keep instructions as a fallback" rule. Admin "Mark paid manually" stays.
+  - **Built (2026-12-05).** Strip + Next step on Overview (under the hero), Events and Payments. Contract next steps:
+    draft → "Your contract is being prepared"; sent → "Sign your contract" (Documents ›). Paid in full after the
+    event date → "Paid in full — thank you"; no installments yet → "Your payment schedule is on its way". Dates read
+    "Jan 15" (year added when more than ~10 months away).
+  - Payments page, per event that has a schedule or a sent/signed contract: Contracted · Paid · Balance + bar; one
+    row per installment (label, amount, "Due Jan 15" / "Overdue · Nov 28" / "Paid Nov 24", then **Pay now** for
+    invoiced/overdue → Stripe hosted invoice, **Receipt ↗** for paid → invoice PDF, else the status). Void rows never
+    show. iPhone: label on its own line, amount · due · action beneath.
+  - Signed contract: "Contract · Signed Nov 10" + **Download PDF** on Events/Payments and in Documents → Agreement,
+    via `GET /api/portal/contract/[eventId]` (membership checked with the client's session, then a 60s signed URL).
+  - Events page also shows a **Timeline** of client-safe activity (newest first).
 - **Admin payment screens — condensed layout (owner, 2026-12-05)** (`components/portal/admin/installments.tsx`,
   `.pg*` rules in `app/client/portal.css`), on `/admin/payments`, the client Payments tab and the event page's card:
   - One shared 4-column grid: [name 1fr] [collected/amount 128px, right] [due 72px, right] [status/action 104px,

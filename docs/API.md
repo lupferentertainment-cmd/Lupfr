@@ -109,6 +109,17 @@ Phone numbers are validated with a permissive phone pattern. Emails, when presen
 
 ---
 
+## GET /api/portal/contract/[eventId]
+
+**Purpose.** A signed-in portal client downloads their signed contract PDF (Phase 4). Code: `app/api/portal/contract/[eventId]/route.ts`.
+
+- **Auth.** The portal session cookie. The event must be visible to the caller in `client_events` (RLS: one of their own events) with `has_signed_contract = true`. Checked with the caller's session **before** any service-role access.
+- `303`: redirect to a 60-second Supabase Storage signed URL for that event's PDF (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`).
+- `404`: not signed in, not a UUID, not the caller's event, no signed contract, portal not configured, or signing failed (no hint which).
+- No body, no writes. The storage path itself is never returned in a page.
+
+---
+
 ## POST /api/stripe/webhook
 
 **Purpose.** Stripe → client portal payment status (Phase 3). Code: `app/api/stripe/webhook/route.ts`, `lib/portal/stripe-webhook.ts`.

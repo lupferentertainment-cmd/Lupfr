@@ -447,3 +447,69 @@
 .pt .hero .hacts{margin-top:12px;gap:8px}
 .pt .hero.compact .hacts .btn{flex:1 1 0;min-height:42px;padding:0 10px;font-size:11px;letter-spacing:1.2px;justify-content:center}
 }
+
+/* ---- Phase 4: client status strip, next step, schedule, contract, timeline (owner, 2026-12-05) ---- */
+.pt .cx-stack{display:flex;flex-direction:column;gap:12px}
+.pt .cx-status{padding:22px 26px}
+/* 4 segments; Space Mono 10px labels directly beneath. Done = bone; current = mid-gray + muted; future = dark + dim. */
+.pt .cx-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
+.pt .cx-strip li{display:flex;flex-direction:column;gap:8px;min-width:0}
+.pt .cx-strip i{display:block;height:6px;border-radius:3px;background:#1E1C19}
+.pt .cx-strip span{font:400 10px var(--font-mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pt .cx-strip li.done i{background:var(--ink)}
+.pt .cx-strip li.done span{color:var(--ink)}
+.pt .cx-strip li.current i{background:#6E6A62}
+.pt .cx-strip li.current span{color:var(--mute)}
+.pt .cx-next{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:16px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--card2)}
+.pt .cx-next.late{border-color:rgba(232,66,78,.45)}
+.pt .cx-next-l{font:400 10px var(--font-mono);letter-spacing:2px;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+.pt .cx-next-r{display:flex;flex:1 1 240px;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;min-width:0}
+.pt .cx-next-r b{font-size:17px;font-weight:600;color:var(--cream);overflow-wrap:anywhere}
+.pt .cx-next.late .cx-next-r b{color:#F08A92}
+.pt .cx-link{display:inline-flex;align-items:center;min-height:40px;font:400 12px var(--font-mono);letter-spacing:1.2px;text-transform:uppercase;color:var(--champ);text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
+.pt .cx-link:hover{color:var(--cream)}
+.pt .cx-bal{padding:12px 0 6px}
+.pt .cx-bal-n{display:flex;flex-wrap:wrap;gap:8px 28px}
+.pt .cx-bal-n > span{display:flex;flex-direction:column;gap:4px;white-space:nowrap}
+.pt .cx-bal-n b{font:700 20px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.pt .cx-bal-n b.late{color:#F08A92}
+.pt .cx-inst{list-style:none;margin:8px 0 0;padding:0}
+.pt .cx-row{display:grid;grid-template-columns:minmax(0,1fr) 120px 150px 120px;align-items:center;gap:16px;min-height:56px;padding:8px 0;border-top:1px solid var(--line)}
+.pt .cx-name{font-weight:600;overflow-wrap:anywhere}
+.pt .cx-amt{text-align:right;font:400 14px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.pt .cx-amt small{display:block;font-size:11px;color:var(--mute)}
+.pt .cx-when{text-align:right;font:400 13px var(--font-mono);color:var(--mute);white-space:nowrap}
+.pt .cx-when.late{color:#F08A92}
+.pt .cx-row.paid .cx-when,.pt .cx-row.refunded .cx-when{color:var(--dim)}
+.pt .cx-act{display:flex;justify-content:flex-end}
+.pt .cx-act .btn{display:inline-flex;align-items:center;text-decoration:none}
+.pt .cx-st{font:700 10px var(--font-mono);letter-spacing:.8px;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+.pt .cx-st.ok{color:var(--ok)}
+.pt .cx-st.late{color:#F08A92}
+.pt .cx-st.dim{color:var(--dim)}
+.pt .cx-contract{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-top:6px;padding-top:14px;border-top:1px solid var(--line)}
+.pt .cx-contract > div{display:flex;flex-direction:column;gap:4px}
+.pt .cx-contract .btn{display:inline-flex;align-items:center;text-decoration:none}
+.pt .cx-tl{list-style:none;margin:8px 0 0;padding:0}
+.pt .cx-tl li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.pt .cx-tl li:first-child{border-top:0}
+.pt .cx-tl time{font:400 12px var(--font-mono);color:var(--dim);white-space:nowrap;padding-top:2px}
+.pt .cx-tl span{overflow-wrap:anywhere}
+@media(max-width:760px){
+.pt .cx-status{padding:14px 16px}
+.pt .cx-strip{gap:4px}
+.pt .cx-strip li{gap:6px}
+.pt .cx-strip span{letter-spacing:.8px}
+.pt .cx-next{padding:10px 14px 4px;gap:4px 12px}
+.pt .cx-next-r{flex-basis:100%;gap:0 12px}
+.pt .cx-next-r b{font-size:16px}
+.pt .cx-bal-n{gap:8px 18px}
+.pt .cx-bal-n b{font-size:17px}
+/* iPhone: label on its own line; amount · due · action beneath. */
+.pt .cx-row{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;padding:12px 0}
+.pt .cx-name{grid-column:1 / -1}
+.pt .cx-amt{text-align:left}
+.pt .cx-when{text-align:left}
+.pt .cx-act .btn{min-height:40px}
+.pt .cx-tl li{grid-template-columns:56px minmax(0,1fr)}
+}

@@ -3,7 +3,8 @@ import Link from "next/link"
 import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { PlanHead, Tracker } from "@/components/portal/tracker"
-import { getPortalContext, loadEvents, loadServiceRequests, loadServices } from "@/lib/portal/data"
+import { PaymentsCard, StatusCard, Timeline } from "@/components/portal/event-money"
+import { getPortalContext, loadEventMoney, loadEvents, loadServiceRequests, loadServices } from "@/lib/portal/data"
 import { appleMapsUrl, formatDate, liveRequests, primaryEvent, requestLabel, safeHttpsUrl, sortEvents, todayInPortalTz } from "@/lib/portal/view-model"
 import type { ClientEventRow } from "@/lib/portal/types"
 
@@ -21,11 +22,13 @@ export default async function PortalEventsPage({ searchParams }: { searchParams:
   const { client } = await getPortalContext()
   const events = sortEvents(await loadEvents(client.id))
   const { event: wanted } = await searchParams
-  const event = events.find((e) => e.id === wanted) ?? primaryEvent(events, todayInPortalTz())
+  const today = todayInPortalTz()
+  const event = events.find((e) => e.id === wanted) ?? primaryEvent(events, today)
 
   if (!event) return <div className="card"><EmptyBox title="No events yet.">Your producer will set up your event here.</EmptyBox></div>
 
-  const [services, requests] = await Promise.all([loadServices(), loadServiceRequests(event.id)])
+  const [services, requests, money] = await Promise.all([loadServices(), loadServiceRequests(event.id), loadEventMoney(event.id)])
+  const summary = money.summaries[0] ?? null
   const live = Object.values(liveRequests(requests, event.id))
   const time = event.start_time ? `${event.start_time}${event.end_time ? ` – ${event.end_time}` : ""}` : event.time_note
   const place = event.venue || event.location
@@ -42,6 +45,8 @@ export default async function PortalEventsPage({ searchParams }: { searchParams:
           ))}
         </div>
       ) : null}
+
+      <StatusCard event={event} rows={money.installments} summary={summary} today={today} />
 
       <section className="card" style={{ ...brandVars(event.brand), borderTop: "2px solid var(--bc)", padding: "22px 26px" }} data-portal-event={event.id}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 14 }}>
@@ -84,6 +89,13 @@ export default async function PortalEventsPage({ searchParams }: { searchParams:
             {live.map((r) => <span key={r.id} className="pill g">+ {requestLabel(r, services)}</span>)}
           </div>
         ) : null}
+      </section>
+
+      <PaymentsCard event={event} rows={money.installments} summary={summary} today={today} heading="Payments" />
+
+      <section className="card grp" data-portal-timeline-card>
+        <div className="gh"><div><h3>Timeline</h3></div></div>
+        <Timeline activity={money.activity} today={today} />
       </section>
 
       <section className="card">

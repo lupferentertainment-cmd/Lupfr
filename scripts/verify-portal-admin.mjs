@@ -427,8 +427,14 @@ try {
     check("client sees their own to-do", allText.includes("Send the final guest list"))
     check("client sees signed agreement + shared link", /SIGNED/i.test(allText) && allText.includes("Run of show"))
     check("client sees LUPFR's message", allText.includes("Walkthrough is set for Tuesday"))
-    // /client/payments still reads the legacy `payments` table until Phase 4 rebuilds it on client_installments
-    // (the client views' RLS is covered by verify-portal-rls). Re-add a totals check then.
+    // Phase 4: /client/payments reads client_installments / client_payment_summary (RLS: verify-portal-rls).
+    await cp.goto(`${BASE}/client/payments`)
+    await settle(cp)
+    const bal = await cp.locator("[data-portal-balance]").first().innerText()
+    check("client payments: Contracted $7,500 · Paid $3,000 · Balance $4,500", bal.includes("$7,500") && bal.includes("$3,000") && bal.includes("$4,500"), bal)
+    const rowStates = await cp.locator("[data-portal-installment]").evaluateAll((els) => els.map((e) => e.dataset.status))
+    check("client payments: Zelle deposit Paid, final scheduled, no Pay now before an invoice", rowStates.join(",") === "paid,scheduled" && (await cp.locator("[data-portal-pay]").count()) === 0, rowStates.join(","))
+    check("client payments: no manual payment instructions", !/zelle|venmo|instructions/i.test(await cp.locator("main").innerText()))
     await cctx.close()
   }
 

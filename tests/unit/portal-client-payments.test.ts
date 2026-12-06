@@ -1,0 +1,122 @@
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { describe, expect, it } from "vitest"
+import { cents, dayLabel, isOpen, nextStep, pacificDay, progressStrip, sortClientInstallments } from "@/lib/portal/client-payments"
+import type { ClientInstallmentRow, ContractStatus } from "@/lib/portal/types"
+
+const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
+const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), "utf8")
+
+const TODAY = "2026-12-05"
+const row = (o: Partial<ClientInstallmentRow>): ClientInstallmentRow => ({
+  id: "i", event_id: "e", label: "Deposit", amount_cents: 100_000, due_date: null, display_status: "scheduled",
+  pay_url: null, receipt_url: null, paid_at: null, amount_paid_cents: null, updated_at: "", ...o,
+})
+const ev = (contract_status: ContractStatus = "signed", date: string | null = "2027-02-06") => ({ contract_status, date })
+const sum = (total: number, balance: number) => ({ total_contracted_cents: total, balance_cents: balance })
+const states = (s: ReturnType<typeof progressStrip>) => s.map((x) => x.state).join(",")
+
+describe("client payments: dates + sort", () => {
+  it("short day labels, year only when far away", () => {
+    expect(dayLabel("2027-01-15", TODAY)).toBe("Jan 15")
+    expect(dayLabel("2028-03-01", TODAY)).toBe("Mar 1, 2028")
+    expect(dayLabel("2025-11-01", TODAY)).toBe("Nov 1, 2025")
+    expect(pacificDay("2026-11-25T03:00:00Z")).toBe("2026-11-24") // evening in LA
+  })
+  it("earliest due first, undated paid by paid day, undated open last, id breaks ties", () => {
+    const list = [
+      row({ id: "open-undated" }), row({ id: "b", due_date: "2027-01-15" }), row({ id: "a", due_date: "2027-01-15" }),
+      row({ id: "paid", display_status: "paid", paid_at: "2026-11-24T20:00:00Z" }),
+    ]
+    expect(sortClientInstallments(list).map((r) => r.id)).toEqual(["paid", "a", "b", "open-undated"])
+    expect(isOpen(row({ display_status: "overdue" }))).toBe(true)
+    expect(isOpen(row({ display_status: "refunded" }))).toBe(false)
+  })
+  it("cents", () => {
+    expect(cents(634_000)).toBe("$6,340")
+    expect(cents(5_050)).toBe("$50.50")
+  })
+})
+
+describe("progress strip (Signed · Deposit · Payments · Event)", () => {
+  const paidDeposit = row({ id: "d", due_date: "2026-11-01", display_status: "paid", paid_at: "2026-11-01T20:00:00Z", amount_paid_cents: 100_000 })
+  const open = row({ id: "f", label: "Final", due_date: "2027-01-15", display_status: "invoiced", pay_url: "https://invoice.stripe.com/i/x" })
+  it("nothing done: first segment is current, the rest future", () => {
+    expect(states(progressStrip(ev("sent"), [open], sum(200_000, 200_000), TODAY))).toBe("current,future,future,future")
+    expect(progressStrip(ev(), [], null, TODAY).map((s) => s.label)).toEqual(["Signed", "Deposit", "Payments", "Event"])
+  })
+  it("signed + deposit paid → Payments current", () => {
+    expect(states(progressStrip(ev(), [paidDeposit, open], sum(200_000, 100_000), TODAY))).toBe("done,done,current,future")
+  })
+  it("deposit = the earliest-due installment, not just any paid one", () => {
+    const laterPaid = row({ id: "x", due_date: "2027-03-01", display_status: "paid", amount_paid_cents: 1 })
+    expect(progressStrip(ev(), [open, laterPaid], sum(1, 1), TODAY)[1].state).toBe("current")
+  })
+  it("paid in full needs a contract total; event done once the date has passed", () => {
+    expect(states(progressStrip(ev("signed", "2026-12-01"), [paidDeposit], sum(100_000, 0), TODAY))).toBe("done,done,done,done")
+    expect(progressStrip(ev(), [], sum(0, 0), TODAY)[2].state).toBe("future")
+    expect(progressStrip(ev("signed", null), [paidDeposit], sum(100_000, 0), TODAY)[3].state).toBe("current")
+  })
+  it("a later segment already done stays done after the current one", () => {
+    expect(states(progressStrip(ev("draft"), [paidDeposit], sum(100_000, 0), TODAY))).toBe("current,done,done,future")
+  })
+})
+
+describe("next step", () => {
+  it("an unsigned contract comes first", () => {
+    const pay = row({ display_status: "invoiced", pay_url: "https://invoice.stripe.com/i/x", due_date: "2027-01-15" })
+    expect(nextStep(ev("draft"), [pay], TODAY)).toEqual({ text: "Your contract is being prepared" })
+    expect(nextStep(ev("sent"), [pay], TODAY)).toMatchObject({ text: "Sign your contract", href: "/client/documents" })
+  })
+  it("invoiced → its own label + due date and a Pay link to the Stripe invoice", () => {
+    const s = nextStep(ev(), [row({ label: "Installment 2", display_status: "invoiced", pay_url: "https://invoice.stripe.com/i/x", due_date: "2027-01-15" })], TODAY)
+    expect(s).toEqual({ text: "Installment 2 due Jan 15", href: "https://invoice.stripe.com/i/x", linkLabel: "Pay", external: true, late: false })
+  })
+  it("overdue says 'was due' and is flagged; undated invoice is ready to pay", () => {
+    expect(nextStep(ev(), [row({ display_status: "overdue", pay_url: "https://invoice.stripe.com/i/x", due_date: "2026-11-28" })], TODAY))
+      .toMatchObject({ text: "Deposit was due Nov 28", late: true })
+    expect(nextStep(ev(), [row({ display_status: "invoiced", pay_url: "https://invoice.stripe.com/i/x" })], TODAY).text).toBe("Deposit is ready to pay")
+  })
+  it("not invoiced yet → 'invoice coming before …', no Pay link; unsafe pay_url never linked", () => {
+    expect(nextStep(ev(), [row({ label: "Final payment", due_date: "2027-02-01" })], TODAY)).toEqual({ text: "Final payment: invoice coming before Feb 1" })
+    expect(nextStep(ev(), [row({})], TODAY)).toEqual({ text: "Deposit: invoice coming soon" })
+    expect(nextStep(ev(), [row({ display_status: "invoiced", pay_url: "javascript:alert(1)", due_date: "2027-02-01" })], TODAY).href).toBeUndefined()
+  })
+  it("nothing open → paid in full (see you on the date), or the schedule is on its way", () => {
+    const paid = row({ display_status: "paid", amount_paid_cents: 100_000 })
+    expect(nextStep(ev("signed", "2027-02-06"), [paid], TODAY)).toEqual({ text: "Paid in full — see you Feb 6" })
+    expect(nextStep(ev("signed", "2026-11-01"), [paid], TODAY).text).toBe("Paid in full — thank you")
+    expect(nextStep(ev("signed", null), [paid], TODAY).text).toBe("Paid in full — thank you")
+    expect(nextStep(ev(), [], TODAY).text).toBe("Your payment schedule is on its way")
+  })
+})
+
+describe("client view wiring", () => {
+  it("/client reads only the client views — never payments, installments or activity base tables", () => {
+    const data = read("lib/portal/data.ts")
+    for (const view of ["client_installments", "client_payment_summary", "client_activity"]) expect(data).toContain(`from("${view}")`)
+    expect(data).not.toMatch(/from\("(payments|payment_installments|activity_log|events|event_payment_summary)"\)/)
+    expect(data).not.toMatch(/stripe_invoice_id|livemode|signed_contract_path|method/)
+    for (const f of ["app/client/(authed)/page.tsx", "app/client/(authed)/payments/page.tsx", "app/client/(authed)/events/page.tsx"]) {
+      expect(read(f), f).not.toMatch(/loadPayments|instructions|Zelle|Venmo/i)
+    }
+  })
+
+  it("contract download proves membership with the caller's own session before touching the service role", () => {
+    const src = read("app/api/portal/contract/[eventId]/route.ts")
+    const session = src.indexOf('.from("client_events").select("id, has_signed_contract")')
+    const guard = src.indexOf("if (ownError || !own?.has_signed_contract) return notFound()")
+    const service = src.indexOf("getPortalAdminClient()")
+    expect(src).toContain("createPortalServerClient()")
+    expect(src).toContain("session.auth.getUser()")
+    expect(session).toBeGreaterThan(-1)
+    expect(guard).toBeGreaterThan(session)
+    expect(service).toBeGreaterThan(guard)
+    // The service role reads only that one event's path (the id from the RLS-checked row) and signs it briefly.
+    expect(src).toContain('db.from("events").select("signed_contract_path").eq("id", own.id)')
+    expect(src).toMatch(/SIGNED_URL_SECONDS = 60\b/)
+    expect(src).toContain('"Cache-Control": "no-store"')
+    expect(src).not.toMatch(/\.(insert|update|delete|upsert)\(/)
+  })
+})

@@ -3,8 +3,8 @@
  * ("YYYY-MM-DD"), interpreted in LUPFR's timezone, so they are never shifted a day by UTC.
  */
 import {
-  PLANNING_STEPS, type ClientEventRow, type ClientPaymentRow, type ClientServiceRequestRow, type ClientServiceRow,
-  type ClientTodoRow, type DocumentRow, type MessageRow, type PaymentRow, type PortalBrand, type StepStatus,
+  PLANNING_STEPS, type ClientEventRow, type ClientServiceRequestRow, type ClientServiceRow,
+  type ClientTodoRow, type DocumentRow, type MessageRow, type PortalBrand, type StepStatus,
 } from "@/lib/portal/types"
 
 export const PORTAL_TIMEZONE = "America/Los_Angeles"
@@ -102,31 +102,6 @@ export function nextMove(todos: ClientTodoRow[]): ClientTodoRow | null {
   return todos.filter((t) => t.owner === "client" && !t.done).sort(byDue)[0] ?? null
 }
 
-export function isOverdue(p: Pick<PaymentRow, "paid" | "due">, today: string): boolean {
-  return !p.paid && !!p.due && p.due < today
-}
-
-export function paymentSummary(payments: ClientPaymentRow[], today: string) {
-  const total = payments.reduce((s, p) => s + Number(p.amount), 0)
-  const paid = payments.filter((p) => p.paid).reduce((s, p) => s + Number(p.amount), 0)
-  const due = payments.filter((p) => !p.paid).sort(byDue)
-  return {
-    total,
-    paid,
-    remaining: total - paid,
-    percent: total ? Math.round((paid / total) * 100) : 0,
-    due,
-    done: payments.filter((p) => p.paid).sort(byDue),
-    nextDue: due[0] ?? null,
-    overdue: due.filter((p) => isOverdue(p, today)).length,
-  }
-}
-
-export function paymentDueLabel(p: Pick<PaymentRow, "paid" | "due">, today: string): string {
-  if (p.paid) return "Paid"
-  if (!p.due) return "Due date TBD"
-  return `${isOverdue(p, today) ? "Overdue · " : "Due "}${formatDate(p.due)}`
-}
 
 export type DocStatusView = { label: string; tone: "ok" | "g" } | null
 

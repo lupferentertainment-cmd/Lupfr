@@ -3,18 +3,17 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import {
-  appleMapsUrl, daysUntil, documentStatus, formatDate, formatDateTime, isOverdue, latestFromLupfr, liveRequests, messageAuthor, money, nextMove,
-  paymentDueLabel, paymentSummary, planningSteps, primaryEvent, requestLabel, safeHttpsUrl, sortEvents, splitTodos, stepCounts, todayInPortalTz,
+  appleMapsUrl, daysUntil, documentStatus, formatDate, formatDateTime, latestFromLupfr, liveRequests, messageAuthor, money, nextMove,
+  planningSteps, primaryEvent, requestLabel, safeHttpsUrl, sortEvents, splitTodos, stepCounts, todayInPortalTz,
 } from "@/lib/portal/view-model"
 import { parseMessage, parseServiceId, parseTier, parseUuid } from "@/lib/portal/actions-input"
 import { activeNavKey } from "@/components/portal/nav-items"
-import type { ClientPaymentRow, ClientTodoRow, MessageRow } from "@/lib/portal/types"
+import type { ClientTodoRow, MessageRow } from "@/lib/portal/types"
 
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), "utf8")
 
 const todo = (o: Partial<ClientTodoRow>): ClientTodoRow => ({ id: "t", client_id: "c", event_id: null, title: "x", due: null, owner: "client", done: false, created_at: "", ...o })
-const pay = (o: Partial<ClientPaymentRow>): ClientPaymentRow => ({ id: "p", client_id: "c", label: "x", amount: 0, due: null, paid: false, pay_url: null, created_at: "", ...o })
 const msg = (o: Partial<MessageRow>): MessageRow => ({ id: "m", client_id: "c", author_id: null, author_role: "client", text: "t", created_at: "2026-01-01T00:00:00Z", ...o })
 
 describe("dates (calendar dates, Pacific time)", () => {
@@ -64,16 +63,7 @@ describe("to-dos, payments, documents, messages", () => {
     expect(nextMove(list)?.id).toBe("2")
     expect(nextMove([todo({ done: true })])).toBeNull()
   })
-  it("summarises payments", () => {
-    const s = paymentSummary([pay({ amount: 3000, paid: true }), pay({ id: "b", amount: 4500, due: "2026-11-01" }), pay({ id: "c", amount: 2500, due: "2027-01-01" })], "2026-12-03")
-    expect(s).toMatchObject({ total: 10000, paid: 3000, remaining: 7000, percent: 30, overdue: 1 })
-    expect(s.nextDue?.id).toBe("b")
-    expect(paymentSummary([], "2026-12-03").percent).toBe(0)
-    expect(isOverdue(pay({ due: "2026-12-02" }), "2026-12-03")).toBe(true)
-    expect(paymentDueLabel(pay({ due: "2026-12-02" }), "2026-12-03")).toBe("Overdue · Dec 2, 2026")
-    expect(paymentDueLabel(pay({ due: "2026-12-09" }), "2026-12-03")).toBe("Due Dec 9, 2026")
-    expect(paymentDueLabel(pay({}), "2026-12-03")).toBe("Due date TBD")
-    expect(paymentDueLabel(pay({ paid: true }), "2026-12-03")).toBe("Paid")
+  it("formats money", () => {
     expect(money(1234.5)).toBe("$1,234.5")
     expect(money("x")).toBe("$0")
   })

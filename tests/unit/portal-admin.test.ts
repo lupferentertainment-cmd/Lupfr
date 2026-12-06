@@ -351,8 +351,11 @@ describe("portal admin guards (static)", () => {
     const importers = files.filter((f) => /portal\/supabase\/admin["']/.test(read(f)))
     // + the Stripe webhook route (spec: "Webhook uses the service role, server-side only"); it verifies the Stripe
     // signature before using the client (tests/unit/portal-stripe-webhook.test.ts).
+    // + the client contract download (Phase 4): membership is proven with the caller's own RLS session first
+    // (tests/unit/portal-client-payments.test.ts checks the order).
     expect(importers.sort()).toEqual([
       "app/admin/(authed)/(portal)/actions.ts", "app/admin/(authed)/(portal)/layout.tsx", "lib/portal/admin/data.ts", "app/api/stripe/webhook/route.ts",
+      "app/api/portal/contract/[eventId]/route.ts",
     ].sort())
     const adminDataUsers = files.filter((f) => /portal\/admin\/data["']/.test(read(f)) && !f.endsWith("lib/portal/admin/view-model.ts"))
     for (const f of [...importers, ...adminDataUsers]) {

@@ -6,11 +6,13 @@ import { EmptyBox } from "@/components/portal/portal-shell"
 import { ServicesPicker } from "@/components/portal/services-picker"
 import { MarkDoneButton } from "@/components/portal/todo-check"
 import { PlanHead, Tracker } from "@/components/portal/tracker"
+import { StatusCard } from "@/components/portal/event-money"
 import {
-  getPortalContext, loadDocuments, loadEvents, loadMessages, loadPayments, loadServiceRequests, loadServices, loadShowPrices, loadTodos,
+  getPortalContext, loadDocuments, loadEventMoney, loadEvents, loadMessages, loadServiceRequests, loadServices, loadShowPrices, loadTodos,
 } from "@/lib/portal/data"
+import { cents, dayLabel } from "@/lib/portal/client-payments"
 import {
-  daysUntil, formatDate, latestFromLupfr, liveRequests, money, nextMove, paymentSummary, primaryEvent, requestLabel, safeHttpsUrl, todayInPortalTz,
+  daysUntil, formatDate, latestFromLupfr, liveRequests, nextMove, primaryEvent, requestLabel, safeHttpsUrl, todayInPortalTz,
 } from "@/lib/portal/view-model"
 
 export const metadata: Metadata = { title: "Overview" }
@@ -18,8 +20,8 @@ export const metadata: Metadata = { title: "Overview" }
 export default async function PortalOverviewPage() {
   const { client } = await getPortalContext()
   const today = todayInPortalTz()
-  const [events, todos, payments, documents, messages] = await Promise.all([
-    loadEvents(client.id), loadTodos(client.id), loadPayments(client.id), loadDocuments(client.id), loadMessages(client.id),
+  const [events, todos, documents, messages] = await Promise.all([
+    loadEvents(client.id), loadTodos(client.id), loadDocuments(client.id), loadMessages(client.id),
   ])
   const event = primaryEvent(events, today)
 
@@ -32,13 +34,13 @@ export default async function PortalOverviewPage() {
     )
   }
 
-  const [services, requests, showPrices] = await Promise.all([loadServices(), loadServiceRequests(event.id), loadShowPrices()])
+  const [services, requests, showPrices, money] = await Promise.all([loadServices(), loadServiceRequests(event.id), loadShowPrices(), loadEventMoney(event.id)])
+  const summary = money.summaries[0] ?? null
   const live = liveRequests(requests, event.id)
   const days = daysUntil(event.date, today)
   const open = todos.filter((t) => !t.done)
   const mine = open.filter((t) => t.owner === "client")
   const next = nextMove(todos)
-  const pay = paymentSummary(payments, today)
   const note = latestFromLupfr(messages)
   const ticket = safeHttpsUrl(event.ticket_url)
   const time = event.start_time ?? event.time_note
@@ -65,6 +67,8 @@ export default async function PortalOverviewPage() {
         </div>
       </section>
 
+      <StatusCard event={event} rows={money.installments} summary={summary} today={today} />
+
       <section className="card">
         <PlanHead steps={event.steps} eyebrow="(01) Planning" title="Where we're at." />
         <Tracker steps={event.steps} />
@@ -86,8 +90,12 @@ export default async function PortalOverviewPage() {
         </div>
         <div className="card stat">
           <div className="lbl">Remaining balance</div>
-          <b>{payments.length ? money(pay.remaining) : "—"}</b>
-          <p>{payments.length ? (pay.nextDue ? `Next due ${formatDate(pay.nextDue.due)}` : "Paid in full") : "Payment schedule not added yet"}</p>
+          <b data-portal-remaining>{summary && summary.installment_count > 0 ? cents(Math.max(0, summary.balance_cents)) : "—"}</b>
+          <p>
+            {!summary || summary.installment_count === 0 ? "Payment schedule not added yet"
+              : summary.balance_cents <= 0 ? "Paid in full"
+              : summary.next_due_date ? `Next due ${dayLabel(summary.next_due_date, today)}` : "Next due date TBD"}
+          </p>
         </div>
         <div className="card stat">
           <div className="lbl">Event documents</div>

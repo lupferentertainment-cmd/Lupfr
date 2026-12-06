@@ -221,14 +221,13 @@ export type ClientEventRow = Pick<
   EventRow,
   | "id" | "client_id" | "name" | "brand" | "date" | "time_note" | "start_time" | "end_time" | "venue"
   | "address" | "location" | "guests" | "brief" | "arrival_notes" | "dress_code" | "age_policy"
-  | "ticket_url" | "day_of_contact" | "steps" | "updated_at"
-> & { phase: ClientPhase }
+  | "ticket_url" | "day_of_contact" | "steps" | "updated_at" | "contract_status" | "signed_at"
+> & { phase: ClientPhase; has_signed_contract: boolean }
 
 /** Columns a client may select from `public.clients` (migration 0004). */
 export type ClientNameRow = Pick<ClientRow, "id" | "name">
 
-/** Columns the portal pages read from `payments` / `documents` / `service_requests`. */
-export type ClientPaymentRow = Pick<PaymentRow, "id" | "client_id" | "label" | "amount" | "due" | "paid" | "pay_url" | "created_at">
+/** Columns the portal pages read from `documents` / `service_requests`. */
 export type ClientDocumentRow = Pick<
   DocumentRow, "id" | "client_id" | "event_id" | "category" | "name" | "kind" | "status" | "link" | "created_by_role" | "created_at"
 >
