@@ -1,0 +1,244 @@
+import Link from "next/link"
+import type { ReactNode } from "react"
+import { ActionButton, ActionForm, MenuDialog, SheetForm } from "@/components/portal/admin/action-form"
+import {
+  addInstallmentAction, deleteInstallmentAction, markInstallmentPaidAction, updateInstallmentAction,
+} from "@/app/admin/(authed)/(portal)/actions"
+import type { AdminInstallment } from "@/lib/portal/admin/data"
+import {
+  MANUAL_METHODS, METHOD_LABEL, STATUS_LABEL, centsToInput, dealBadge, formatCents, installmentDisplayStatus, isLocked, nextUnpaid,
+  shortDate, sortInstallments, type DealBadge,
+} from "@/lib/portal/admin/payments"
+import type { PaymentSummaryRow } from "@/lib/portal/types"
+import { formatDate, safeHttpsUrl } from "@/lib/portal/view-model"
+
+/**
+ * Admin payment schedule — condensed layout (owner, 2026-12-05). One shared 4-column grid for event rows and
+ * installment rows: [name: flexible] [collected/amount: 128px, right] [due: 72px, right] [status/action: 104px,
+ * centered], 16px gap; 56px event rows, 40px installment rows indented 16px, tabular numbers (CSS `.pg`).
+ * Only the next unpaid installment gets the action (Send invoice → once invoiced "Invoice ↗"); every other row shows
+ * its status. Edit / Mark paid / Delete (and invoice links) live in each row's "⋯" menu. Pay links are client-side only.
+ * Totals come from event_payment_summary; lock rules from lib/portal/admin/payments.
+ */
+
+type Summary = Pick<
+  PaymentSummaryRow, "total_contracted_cents" | "total_paid_cents" | "balance_cents" | "next_due_date" | "next_due_amount_cents" | "has_overdue" | "installment_count"
+>
+
+const STATUS_TONE: Record<string, string> = { paid: "ok", refunded: "dim", invoiced: "g", overdue: "bad", scheduled: "dim", void: "dim" }
+const BADGE_TONE: Record<DealBadge["kind"], string> = { paid: "ok", due: "g", overdue: "bad" }
+
+export function DealBadgePill({ badge }: { badge: DealBadge | null }) {
+  if (!badge) return null
+  return <span className={`pg-st ${BADGE_TONE[badge.kind]}`} data-admin-deal-badge={badge.kind}>{badge.label}</span>
+}
+
+/** "Next due Dec 20 · $5,000" (deals list). */
+export function nextDueText(s: Pick<PaymentSummaryRow, "next_due_date" | "next_due_amount_cents"> | null | undefined): string | null {
+  if (!s || s.next_due_amount_cents == null) return null
+  return `Next due ${s.next_due_date ? formatDate(s.next_due_date) : "date TBD"} · ${formatCents(s.next_due_amount_cents)}`
+}
+
+/**
+ * Single summary line (replaces the stat cards): "Contracted $9,500 · Paid $3,160 · Balance $6,340 · Overdue 1".
+ * Each "label value" pair is unbreakable (`.pair`); the line may only wrap at the separators.
+ */
+export function SummaryLine({ items }: { items: [string, string, ("bad" | "gold")?][] }) {
+  return (
+    <p className="psline" data-admin-payment-summary>
+      {items.map(([label, value, tone], i) => (
+        <span key={label}>
+          {/* NBSP before the dot keeps it on the line of the previous pair; wraps happen after "· ". */}
+          {i ? <span className="sep" aria-hidden>{" · "}</span> : null}
+          <span className="pair">{label} <b className={tone}>{value}</b></span>
+        </span>
+      ))}
+    </p>
+  )
+}
+
+/** Summary pairs. "Contracted" everywhere (owner, 2026-12-05). */
+export function summaryItems(s: Pick<Summary, "total_contracted_cents" | "total_paid_cents" | "balance_cents">, overdue = 0) {
+  const items: [string, string, ("bad" | "gold")?][] = [
+    ["Contracted", formatCents(s.total_contracted_cents)], ["Paid", formatCents(s.total_paid_cents)], ["Balance", formatCents(s.balance_cents), "gold"],
+  ]
+  if (overdue) items.push(["Overdue", String(overdue), "bad"])
+  return items
+}
+
+/** The grid wrapper with its column header. `withEvents` = event rows present (/admin/payments). */
+export function PaymentGrid({ children, testId, withEvents = false }: { children: ReactNode; testId?: string; withEvents?: boolean }) {
+  return (
+    <div className="pg" role="table" aria-label="Payment schedule" data-admin-payment-grid={testId}>
+      <div className="pg-r pg-h" role="row">
+        <span role="columnheader">{withEvents ? "Event · installment" : "Installment"}</span>
+        <span role="columnheader" className="pg-a">Collected / amt</span>
+        <span role="columnheader" className="pg-d">Due</span>
+        <span role="columnheader" className="pg-s">Status</span>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** 56px event row: name (+ sub), collected / contract, next due, deal badge. */
+export function EventPayRow({ eventId, name, sub, href, summary, today }: {
+  eventId: string; name: string; sub?: string; href?: string; summary: Summary | null | undefined; today: string
+}) {
+  const s = summary
+  return (
+    <div className="pg-r ev" role="row" data-admin-payment-event={eventId}>
+      <span className="pg-n" role="cell">
+        <span className="t">
+          {href ? <Link href={href}>{name}</Link> : name}
+          {sub ? <small>{sub}</small> : null}
+        </span>
+      </span>
+      <span className="pg-a" role="cell">
+        {s && s.installment_count ? <>{formatCents(s.total_paid_cents)}<span className="of"> / {formatCents(s.total_contracted_cents)}</span></> : "—"}
+      </span>
+      <span className={`pg-d${s?.has_overdue ? " bad" : ""}`} role="cell">
+        {s?.next_due_amount_cents != null ? shortDate(s.next_due_date, today) : "—"}
+      </span>
+      <span className="pg-s" role="cell"><DealBadgePill badge={dealBadge(s)} /></span>
+    </div>
+  )
+}
+
+function InstallmentFields({ i }: { i?: AdminInstallment }) {
+  return (
+    <>
+      <label>Label<input name="label" required maxLength={80} placeholder="Deposit" defaultValue={i?.label ?? ""} /></label>
+      <div className="grid2" style={{ gap: 12 }}>
+        <label>Amount ($)<input name="amount" required inputMode="decimal" placeholder="2,500" defaultValue={i ? centsToInput(i.amount_cents) : ""} /></label>
+        <label>Due date<input name="due_date" type="date" defaultValue={i?.due_date ?? ""} /></label>
+      </div>
+    </>
+  )
+}
+
+/** Everything that doesn't fit a 40px row: details, Edit / Mark paid / Delete, invoice links. */
+function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
+  const locked = isLocked(i)
+  const invoiceUrl = safeHttpsUrl(i.hosted_invoice_url)
+  const pdfUrl = safeHttpsUrl(i.invoice_pdf_url)
+  const paid = i.status === "paid" || i.status === "refunded"
+  if (locked && !invoiceUrl && !pdfUrl && !paid) return null
+  return (
+    <MenuDialog title={i.label} ariaLabel={`More for ${i.label}`} testId={`installment-menu-${i.id}`}>
+      <p className="note" style={{ margin: 0 }}>
+        {formatCents(i.amount_cents)} · {i.due_date ? `due ${formatDate(i.due_date)}` : "no due date"} · {STATUS_LABEL[installmentDisplayStatus(i, today)]}
+        {paid ? ` · ${METHOD_LABEL[i.method]}, ${i.paid_at ? formatDate(i.paid_at.slice(0, 10)) : "date not recorded"}${
+          i.amount_paid_cents != null && i.amount_paid_cents !== i.amount_cents ? `, ${formatCents(i.amount_paid_cents)} received` : ""}` : ""}
+      </p>
+      {invoiceUrl || pdfUrl ? (
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {invoiceUrl ? <a className="btn sm" href={invoiceUrl} target="_blank" rel="noopener noreferrer">Invoice ↗</a> : null}
+          {pdfUrl ? <a className="btn sm" href={pdfUrl} target="_blank" rel="noopener noreferrer">PDF ↗</a> : null}
+        </div>
+      ) : null}
+      {locked ? (
+        <p className="note" style={{ margin: 0 }}>Invoiced or paid installments are locked.</p>
+      ) : (
+        <>
+          <h3 className="mh">Edit</h3>
+          <ActionForm action={updateInstallmentAction} submitLabel="Save changes" testId={`edit-installment-${i.id}`} resetOnOk={false} closeDialogOnOk>
+            <input type="hidden" name="id" value={i.id} />
+            <InstallmentFields i={i} />
+          </ActionForm>
+          <h3 className="mh">Mark paid (check / Zelle)</h3>
+          <ActionForm action={markInstallmentPaidAction} submitLabel="Mark paid" testId={`mark-paid-${i.id}`} resetOnOk={false} closeDialogOnOk>
+            <input type="hidden" name="id" value={i.id} />
+            <label>Paid by<select name="method" required defaultValue="check">{MANUAL_METHODS.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}</select></label>
+            <div className="grid2" style={{ gap: 12 }}>
+              <label>Date received<input name="paid_on" type="date" required defaultValue={today} max={today} /></label>
+              <label>Amount received ($)<input name="amount" required inputMode="decimal" defaultValue={centsToInput(i.amount_cents)} /></label>
+            </div>
+            <p className="note" style={{ margin: 0 }}>No Stripe charge. The client sees &ldquo;Payment received: {i.label}&rdquo; on their timeline.</p>
+          </ActionForm>
+          <div style={{ display: "flex", justifyContent: "flex-start" }}>
+            <ActionButton action={deleteInstallmentAction} fields={{ id: i.id }} className="btn sm" confirmText={`Delete “${i.label}”?`} testId="installment-delete">
+              Delete installment
+            </ActionButton>
+          </div>
+        </>
+      )}
+    </MenuDialog>
+  )
+}
+
+/** 40px installment row. `isNext` = the next unpaid installment: the only row with the action button. */
+export function InstallmentRow({ i, today, isNext }: { i: AdminInstallment; today: string; isNext: boolean }) {
+  const status = installmentDisplayStatus(i, today)
+  const invoiceUrl = safeHttpsUrl(i.hosted_invoice_url)
+  let action: ReactNode
+  if (isNext && i.status === "invoiced" && invoiceUrl) {
+    action = <a className="btn pg-btn" href={invoiceUrl} target="_blank" rel="noopener noreferrer" data-admin-action="open-invoice">Invoice ↗</a>
+  } else if (isNext && i.status === "scheduled") {
+    // Filled primary when it can be sent; outlined when the due date is missing (Send invoice asks for one first).
+    action = (
+      <button type="button" className={`btn pg-btn${i.due_date ? " pri" : ""}`} disabled title="Stripe invoicing is the next step" data-admin-action="send-invoice">
+        Send invoice
+      </button>
+    )
+  } else {
+    action = <span className={`pg-st ${STATUS_TONE[status]}`} data-admin-installment-status>{STATUS_LABEL[status]}</span>
+  }
+  // Paid / refunded rows show when the money arrived (muted) instead of the old due date.
+  const paidRow = i.status === "paid" || i.status === "refunded"
+  const due = paidRow ? (i.paid_at ? shortDate(i.paid_at.slice(0, 10), today) : "—") : shortDate(i.due_date, today)
+  return (
+    <div className={`pg-r in${status === "void" ? " void" : ""}`} role="row" data-admin-installment={i.id} data-status={status} data-next={isNext || undefined}>
+      <span className="pg-n" role="cell">
+        <span className="t">{i.label}</span>
+        <RowMenu i={i} today={today} />
+      </span>
+      <span className="pg-a" role="cell">{formatCents(i.amount_cents)}</span>
+      <span className={`pg-d${status === "overdue" ? " bad" : paidRow ? " paid" : ""}`} role="cell" title={paidRow ? "Paid on" : undefined}>{due}</span>
+      <span className="pg-s" role="cell">{action}</span>
+    </div>
+  )
+}
+
+/** All installment rows of one event, sorted; void rows last and dimmed. */
+export function InstallmentRows({ installments, today }: { installments: AdminInstallment[]; today: string }) {
+  const sorted = sortInstallments(installments)
+  const live = sorted.filter((r) => r.status !== "void")
+  const voided = sorted.filter((r) => r.status === "void")
+  const next = nextUnpaid(live)
+  return (
+    <>
+      {[...live, ...voided].map((i) => <InstallmentRow key={i.id} i={i} today={today} isNext={i.id === next?.id} />)}
+    </>
+  )
+}
+
+/**
+ * Single-event Payments card (event page + client Payments tab): header (names the event) + badge, one summary
+ * line, then the installment rows — no repeated event row. "+ Add installment" sits in the header on desktop and
+ * becomes a small text link at the bottom of the card on phones (CSS grid areas on `.pcard`).
+ * `title` defaults to "Payments" (event page, whose header above already names the event).
+ */
+export function DealPaymentsCard({ eventId, installments, summary, today, title }: {
+  eventId: string; installments: AdminInstallment[]; summary: Summary | null | undefined; today: string; title?: ReactNode
+}) {
+  const overdue = installments.filter((i) => installmentDisplayStatus(i, today) === "overdue").length
+  return (
+    <section className="card pcard" data-admin-payments-card={eventId}>
+      <div className="pc-title">
+        <h3>{title ?? "Payments"}</h3>
+        <DealBadgePill badge={dealBadge(summary)} />
+      </div>
+      <SheetForm label="+ Add installment" title="Add installment" action={addInstallmentAction} testId="add-installment" buttonClass="btn sm pc-add">
+        <input type="hidden" name="event_id" value={eventId} />
+        <InstallmentFields />
+      </SheetForm>
+      <SummaryLine items={summaryItems(summary ?? { total_contracted_cents: 0, total_paid_cents: 0, balance_cents: 0 }, overdue)} />
+      {installments.length ? (
+        <PaymentGrid testId={eventId}>
+          <InstallmentRows installments={installments} today={today} />
+        </PaymentGrid>
+      ) : <p className="note">No installments yet. Add the deposit and the rest of the schedule.</p>}
+    </section>
+  )
+}

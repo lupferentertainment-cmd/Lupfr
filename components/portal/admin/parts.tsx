@@ -6,15 +6,14 @@ import {
 import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { PortalIcon } from "@/components/portal/icons"
 import {
-  addDocumentLinkAction, cycleStepAction, deleteDocumentAction, deletePaymentAction, deleteTodoAction, setDocumentStatusAction, togglePaidAction,
-  toggleTodoAdminAction,
+  addDocumentLinkAction, cycleStepAction, deleteDocumentAction, deleteTodoAction, setDocumentStatusAction, toggleTodoAdminAction,
 } from "@/app/admin/(authed)/(portal)/actions"
 import type { AdminEvent } from "@/lib/portal/admin/data"
 import type { DocCategory } from "@/lib/portal/admin/input"
 import { STAGE_LABEL } from "@/lib/portal/admin/view-model"
-import { STEP_STATUS_LABEL, formatDate, isOverdue, money, planningSteps, safeHttpsUrl } from "@/lib/portal/view-model"
+import { STEP_STATUS_LABEL, formatDate, money, planningSteps, safeHttpsUrl } from "@/lib/portal/view-model"
 import {
-  PORTAL_BRANDS, SALES_STAGES, type ClientRow, type DocumentRow, type PaymentRow, type TodoRow,
+  PORTAL_BRANDS, SALES_STAGES, type ClientRow, type DocumentRow, type TodoRow,
 } from "@/lib/portal/types"
 
 export const clientHref = (clientId: string, section = "", eventId?: string) =>
@@ -108,12 +107,13 @@ export function EventFields({ event, clients }: { event?: AdminEvent; clients?: 
   )
 }
 
-export function DealCard({ event, clientName }: { event: AdminEvent; clientName: string }) {
+export function DealCard({ event, clientName, payment }: { event: AdminEvent; clientName: string; payment?: ReactNode }) {
   return (
     <Link className="deal" href={clientHref(event.client_id, "events", event.id)} style={{ ...brandVars(event.brand), borderLeftColor: "var(--bc)", textDecoration: "none" }} data-admin-deal={event.id}>
       <span className="dr"><BrandMark brand={event.brand} size="13px" /><span className="dv">{event.private?.value != null ? money(event.private.value) : "—"}</span></span>
       <b>{event.name}</b>
       <small>{clientName}</small>
+      {payment ? <span className="dpay">{payment}</span> : null}
     </Link>
   )
 }
@@ -133,24 +133,6 @@ export function AdminTodoRow({ todo, clientName }: { todo: TodoRow; clientName?:
       </div>
       <span className="due">{todo.due ? formatDate(todo.due) : ""}</span>
       <ActionButton action={deleteTodoAction} fields={{ id: todo.id }} ariaLabel="Delete to-do" confirmText="Delete this to-do?" testId="todo-delete">✕</ActionButton>
-    </div>
-  )
-}
-
-export function AdminPaymentRow({ payment, today, clientName }: { payment: PaymentRow; today: string; clientName?: string }) {
-  const late = isOverdue(payment, today)
-  return (
-    <div className="row" data-admin-payment={payment.id}>
-      <div className="f">
-        <b style={{ fontWeight: 600 }}>{payment.label}</b>
-        {clientName ? <ClientTag name={clientName} /> : null}
-      </div>
-      <span className={`due${late ? " late" : ""}`}>
-        {payment.paid ? "Paid" : payment.due ? `${late ? "Overdue · " : "Due "}${formatDate(payment.due)}` : "Due date TBD"}
-      </span>
-      <span className="amt">{money(payment.amount)}</span>
-      <ActionButton action={togglePaidAction} fields={{ id: payment.id }} testId="payment-toggle">{payment.paid ? "Mark unpaid" : "Mark paid"}</ActionButton>
-      <ActionButton action={deletePaymentAction} fields={{ id: payment.id }} ariaLabel="Delete payment" confirmText="Delete this payment?" testId="payment-delete">✕</ActionButton>
     </div>
   )
 }

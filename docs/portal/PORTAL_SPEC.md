@@ -93,5 +93,35 @@ Stripe payment status only** — no vendor costs, margins, venue agreements, ban
   `livemode` is stored so test-mode and live Stripe data can't be confused (Production and Preview share this database).
 - **Phase 2** admin installment editor / Send invoice / mark paid / void / contract upload / badges.
   **Phase 3** `/api/stripe/webhook`. **Phase 4** client payments + timeline. **Phase 5** test mode + RLS leak test.
+- **Phase 4 — client progress strip (owner, 2026-12-05).** A new 4-segment strip on the client event view, data from
+  `client_events` (contract status, date) + `client_installments` / `client_payment_summary`:
+  - Segments, each labelled directly beneath in Space Mono 10px: **Signed · Deposit · Payments · Event**.
+    Completed = bone bar; current (first not-completed) = mid-gray bar + muted label; future = dark bar + dim label.
+    Signed = `contract_status = 'signed'`; Deposit = the earliest-due installment is paid; Payments = contract total > 0
+    and balance 0; Event = event date has passed.
+  - Replaces the status line with a **"Next step" box 16px below**: Space Mono "NEXT STEP" label, then the actual next
+    action from the data — the next open installment's own label and due date ("Installment 2 due Jan 15", "Final
+    payment due Feb 1"), or "Paid in full — see you Feb 6" when nothing is open. Labels always come from the data;
+    never hard-code "final payment". A small **"Pay ›"** link appears when a payment is next.
+  - An unsigned contract is the next step, ahead of any payment. If the next installment isn't invoiced yet, show
+    "Invoice coming before [due date]" with no Pay link.
+  - **No manual payment instructions on `/client`** (owner, 2026-12-05): every client payment goes through a Stripe
+    invoice. This replaces the earlier "keep instructions as a fallback" rule. Admin "Mark paid manually" stays.
+- **Admin payment screens — condensed layout (owner, 2026-12-05)** (`components/portal/admin/installments.tsx`,
+  `.pg*` rules in `app/client/portal.css`), on `/admin/payments`, the client Payments tab and the event page's card:
+  - One shared 4-column grid: [name 1fr] [collected/amount 128px, right] [due 72px, right] [status/action 104px,
+    centered], 16px gap, tabular numbers. Event rows 56px (collected / contracted, next due, deal badge); installment
+    rows 40px, indented 16px. Event rows only on `/admin/payments` (overdue first, then next due, then paid in full);
+    single-event cards name the event in their header instead.
+  - One summary line instead of stat cards: "Contracted · Paid · Balance (· Overdue N)"; label/value pairs never break.
+  - Due column: each row's own due date ("Jan 15"; "Mar ’28" when ~11+ months out; "TBD" if none). Paid rows show
+    the paid date, muted ("—" for legacy rows without one).
+  - Only the next unpaid installment has an action: **Send invoice** (filled when it has a due date, outlined when
+    the due date is missing), then **Invoice ↗** (Stripe hosted invoice) once invoiced. Never "Pay" in `/admin`.
+    Other rows show their status. Edit / Mark paid / Delete (and invoice links) live in each row's "⋯" menu.
+  - iPhone: name on its own line, amount / due / status below; "+ Add installment" is a text link at the card bottom.
+- **Admin Send invoice rules (owner, 2026-12-05):** an installment needs a due date before it can be invoiced (the
+  admin is asked for one); if its due date has already passed, the new invoice is due in 7 days (`days_until_due: 7`)
+  and the stored due date is unchanged.
 - **Later:** drop the legacy per-client `payments` table (after promotion, re-syncing rows first); a separate
   Supabase project for Preview; email-driven suggested updates; e-sign webhooks.

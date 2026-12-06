@@ -6,7 +6,11 @@ import { ClientTag, DealCard, EventFields, Stat, clientHref } from "@/components
 import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { createEventAction } from "./actions"
-import { loadAdminClients, loadAdminEvents, loadAdminMessages, loadAdminPayments, loadAdminTodos } from "@/lib/portal/admin/data"
+import { DealBadgePill } from "@/components/portal/admin/installments"
+import {
+  loadAdminClients, loadAdminEvents, loadAdminInstallments, loadAdminMessages, loadAdminPaymentSummaries, loadAdminTodos,
+} from "@/lib/portal/admin/data"
+import { dealBadge } from "@/lib/portal/admin/payments"
 import {
   BRAND_TAGLINE, brandTiles, clientName, needsAttention, parseBrandFilter, pipelineColumns, pipelineStats,
 } from "@/lib/portal/admin/view-model"
@@ -16,13 +20,13 @@ export const metadata: Metadata = { title: "Portal dashboard" }
 
 export default async function AdminDashboardPage({ searchParams }: { searchParams: Promise<{ brand?: string }> }) {
   const brand = parseBrandFilter((await searchParams).brand)
-  const [clients, events, payments, todos, messages] = await Promise.all([
-    loadAdminClients(), loadAdminEvents(), loadAdminPayments(), loadAdminTodos(), loadAdminMessages(),
+  const [clients, events, installments, summaries, todos, messages] = await Promise.all([
+    loadAdminClients(), loadAdminEvents(), loadAdminInstallments(), loadAdminPaymentSummaries(), loadAdminTodos(), loadAdminMessages(),
   ])
-  const stats = pipelineStats(events, payments)
+  const stats = pipelineStats(events, summaries.values())
   const tiles = brandTiles(events)
   const columns = pipelineColumns(events, brand)
-  const attention = needsAttention(todos, payments, messages)
+  const attention = needsAttention(todos, installments, messages)
 
   return (
     <>
@@ -36,8 +40,8 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       <section className="grid3" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }} data-admin-stats>
         <Stat label="Prospective budgets" value={money(stats.prospective)} note={`${stats.prospectCount} open deals · ${stats.noBudget} without a budget yet`} />
         <Stat label="Booked revenue" value={money(stats.booked)} note={`${stats.bookedCount} booked or delivered`} />
-        <Stat label="Collected" value={money(stats.collected)} note="Payments marked paid" />
-        <Stat label="Outstanding" value={money(stats.outstanding)} note="Scheduled, not yet paid" gold />
+        <Stat label="Collected" value={money(stats.collected)} note="Stripe + check/Zelle" />
+        <Stat label="Outstanding" value={money(stats.outstanding)} note="Contracted, not yet paid" gold />
       </section>
 
       <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -65,7 +69,9 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
               <div className="pcol" key={col.stage} data-admin-stage={col.stage}>
                 <div className="ph"><span>{col.label}</span><span>{col.events.length} · {money(col.total)}</span></div>
                 {col.events.length
-                  ? col.events.map((e) => <DealCard key={e.id} event={e} clientName={clientName(clients, e.client_id)} />)
+                  ? col.events.map((e) => (
+                    <DealCard key={e.id} event={e} clientName={clientName(clients, e.client_id)} payment={<DealBadgePill badge={dealBadge(summaries.get(e.id))} />} />
+                  ))
                   : <span className="note" style={{ padding: "4px 2px" }}>—</span>}
               </div>
             ))}

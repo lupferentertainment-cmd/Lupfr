@@ -5,7 +5,9 @@ import { ChipLink, EventFields, clientHref } from "@/components/portal/admin/par
 import { BrandMark } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { createEventAction } from "../actions"
-import { loadAdminClients, loadAdminEvents } from "@/lib/portal/admin/data"
+import { DealBadgePill, nextDueText } from "@/components/portal/admin/installments"
+import { loadAdminClients, loadAdminEvents, loadAdminPaymentSummaries } from "@/lib/portal/admin/data"
+import { dealBadge } from "@/lib/portal/admin/payments"
 import { STAGE_LABEL, byDate, clientName, matchesBrand, parseBrandFilter, parseStageFilter } from "@/lib/portal/admin/view-model"
 import { formatDate, money } from "@/lib/portal/view-model"
 import { PORTAL_BRANDS, SALES_STAGES } from "@/lib/portal/types"
@@ -24,7 +26,7 @@ export default async function AdminEventsPage({ searchParams }: { searchParams: 
   const sp = await searchParams
   const stage = parseStageFilter(sp.stage)
   const brand = parseBrandFilter(sp.brand)
-  const [clients, all] = await Promise.all([loadAdminClients(), loadAdminEvents()])
+  const [clients, all, summaries] = await Promise.all([loadAdminClients(), loadAdminEvents(), loadAdminPaymentSummaries()])
   const events = all.filter((e) => (!stage || e.sales_stage === stage) && matchesBrand(e, brand)).sort(byDate)
 
   return (
@@ -57,17 +59,25 @@ export default async function AdminEventsPage({ searchParams }: { searchParams: 
             {list.length ? (
               <div className="scroll">
                 <table className="etab">
-                  <thead><tr><th>Event</th><th>Client</th><th>Date</th><th className="n">Value</th><th /></tr></thead>
+                  <thead><tr><th>Event</th><th>Client</th><th>Date</th><th>Payments</th><th className="n">Value</th><th /></tr></thead>
                   <tbody>
-                    {list.map((e) => (
+                    {list.map((e) => {
+                      const s = summaries.get(e.id)
+                      const next = nextDueText(s)
+                      return (
                       <tr key={e.id} data-admin-event={e.id}>
                         <td><BrandMark brand={e.brand} size="14px" /><span style={{ display: "block" }}>{e.name}</span></td>
                         <td>{clientName(clients, e.client_id)}</td>
                         <td style={{ whiteSpace: "nowrap" }}>{formatDate(e.date)}</td>
+                        <td data-admin-event-payments>
+                          <DealBadgePill badge={dealBadge(s)} />
+                          {next ? <small style={{ display: "block", color: "var(--mute)", marginTop: 4, whiteSpace: "nowrap" }}>{next}</small> : null}
+                        </td>
                         <td className="n">{e.private?.value != null ? money(e.private.value) : "—"}</td>
                         <td className="n"><Link className="btn sm" href={clientHref(e.client_id, "events", e.id)}>Open →</Link></td>
                       </tr>
-                    ))}
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -10,8 +10,11 @@ import {
   nextStepStatus, optionalDate, optionalHttpsUrl, optionalMoney, optionalText, parseBool, parseBrand, parseDocCategory, parseDocStatus,
   parseEmail, parseRequestStatus, parseStage, parseStepIndex, parseTodoOwner, parseUuid, requiredText,
 } from "@/lib/portal/admin/input"
+import { EDITABLE_STATUS, formatCents, paidAtFromDate, parseAmountCents, parseManualMethod } from "@/lib/portal/admin/payments"
 import { parseMessage } from "@/lib/portal/actions-input"
 import { getPortalAdminClient } from "@/lib/portal/supabase/admin"
+import type { ActivityType } from "@/lib/portal/types"
+import { todayInPortalTz } from "@/lib/portal/view-model"
 import { enforceRateLimit } from "@/lib/rate-limit"
 
 /**
@@ -295,43 +298,92 @@ export async function deleteTodoAction(fd: FormData): Promise<AdminResult> {
 }
 
 // ---------------------------------------------------------------------------
-// Payments (instructions, pay_url and "I've sent payment" come in step 5)
+// Payment schedule (payment_installments, migration 0005). Invoiced/paid rows are locked: every
+// edit/delete/mark-paid is guarded IN THE DATABASE (status = 'scheduled' AND no Stripe invoice),
+// so a stale admin page can't change a row that was invoiced or paid in the meantime.
+// Stripe "Send invoice" and "Void" come in Phase 2 checkpoint B.
 // ---------------------------------------------------------------------------
 
-export async function addPaymentAction(fd: FormData): Promise<AdminResult> {
+const LOCKED = "This installment is invoiced or paid, so it's locked."
+
+/** Timeline entry. Failures are logged, never block the admin's change. Message must not contain financial internals. */
+async function logActivity(db: SupabaseClient, eventId: string, type: ActivityType, message: string) {
+  const { error } = await db.from("activity_log").insert({ event_id: eventId, actor: "admin", type, message: message.slice(0, 500) })
+  if (error) console.error(`[portal admin] activity_log insert failed (${type}): ${error.message}`)
+}
+
+function installmentFields(fd: FormData) {
+  return {
+    label: need(requiredText(fd.get("label"), 80), "Enter a label (e.g. Deposit)."),
+    amount_cents: need(valid(parseAmountCents(fd.get("amount")), "Amount must be a dollar amount above $0."), "Enter an amount."),
+    due_date: valid(optionalDate(fd.get("due_date")), "Enter a valid due date."),
+  }
+}
+
+/** Guarded update/delete: affects the row only while it is still editable; otherwise rejects as locked. */
+function editable<T extends { eq: (c: string, v: string) => T; is: (c: string, v: null) => T }>(q: T, id: string): T {
+  return q.eq("id", id).eq("status", EDITABLE_STATUS).is("stripe_invoice_id", null)
+}
+
+export async function addInstallmentAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { actor, db } = await admin()
-    const row = {
-      client_id: need(parseUuid(fd.get("client_id")), "Unknown client."),
-      label: need(requiredText(fd.get("label"), 120), "Enter a label (e.g. Deposit)."),
-      amount: need(valid(optionalMoney(fd.get("amount")), "Amount must be a dollar amount."), "Enter an amount."),
-      due: valid(optionalDate(fd.get("due")), "Enter a valid due date."),
-    }
-    const { data, error } = await db.from("payments").insert(row).select().single()
-    dbError(error, "add payment")
-    await writeAudit(db, { actor, action: "insert", table: "payments", rowId: data.id, after: data })
+    const eventId = need(parseUuid(fd.get("event_id")), "Unknown event.")
+    const row = { event_id: eventId, method: "stripe", status: EDITABLE_STATUS, ...installmentFields(fd) }
+    const { data, error } = await db.from("payment_installments").insert(row).select().single()
+    dbError(error, "add installment")
+    await writeAudit(db, { actor, action: "insert", table: "payment_installments", rowId: data.id, after: data })
+    await logActivity(db, eventId, "installment.changed", `Installment added: ${row.label} (${formatCents(row.amount_cents)})`)
   })
 }
 
-export async function togglePaidAction(fd: FormData): Promise<AdminResult> {
+export async function updateInstallmentAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { actor, db } = await admin()
-    const id = need(parseUuid(fd.get("id")), "Unknown payment.")
-    const before = await readRow(db, "payments", id)
-    const { error } = await db.from("payments").update({ paid: !before.paid }).eq("id", id)
-    dbError(error, "toggle paid")
-    await writeAudit(db, { actor, action: "update", table: "payments", rowId: id, before: { paid: before.paid }, after: { paid: !before.paid } })
+    const id = need(parseUuid(fd.get("id")), "Unknown installment.")
+    const before = await readRow(db, "payment_installments", id)
+    const patch = installmentFields(fd)
+    const { data, error } = await editable(db.from("payment_installments").update(patch), id).select()
+    dbError(error, "update installment")
+    if (!data?.length) throw new Reject(LOCKED)
+    await writeAudit(db, {
+      actor, action: "update", table: "payment_installments", rowId: id,
+      before: { label: before.label, amount_cents: before.amount_cents, due_date: before.due_date }, after: patch,
+    })
+    await logActivity(db, String(before.event_id), "installment.changed", `Installment edited: ${patch.label} (${formatCents(patch.amount_cents)})`)
   })
 }
 
-export async function deletePaymentAction(fd: FormData): Promise<AdminResult> {
+export async function deleteInstallmentAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { actor, db } = await admin()
-    const id = need(parseUuid(fd.get("id")), "Unknown payment.")
-    const before = await readRow(db, "payments", id)
-    const { error } = await db.from("payments").delete().eq("id", id)
-    dbError(error, "delete payment")
-    await writeAudit(db, { actor, action: "delete", table: "payments", rowId: id, before })
+    const id = need(parseUuid(fd.get("id")), "Unknown installment.")
+    const before = await readRow(db, "payment_installments", id)
+    const { data, error } = await editable(db.from("payment_installments").delete(), id).select()
+    dbError(error, "delete installment")
+    if (!data?.length) throw new Reject(LOCKED)
+    await writeAudit(db, { actor, action: "delete", table: "payment_installments", rowId: id, before })
+    await logActivity(db, String(before.event_id), "installment.changed", `Installment deleted: ${before.label}`)
+  })
+}
+
+/** Check / Zelle / other: no Stripe call. Records method, date and amount; status → paid. */
+export async function markInstallmentPaidAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const id = need(parseUuid(fd.get("id")), "Unknown installment.")
+    const method = need(parseManualMethod(fd.get("method")), "Pick how it was paid (check, Zelle or other).")
+    const paidOn = need(valid(optionalDate(fd.get("paid_on")), "Enter a valid payment date."), "Enter the payment date.")
+    if (paidOn > todayInPortalTz()) throw new Reject("The payment date can't be in the future.")
+    const amountPaid = need(valid(parseAmountCents(fd.get("amount")), "Amount must be a dollar amount above $0."), "Enter the amount received.")
+    const before = await readRow(db, "payment_installments", id)
+    const patch = { status: "paid", method, paid_at: paidAtFromDate(paidOn), amount_paid_cents: amountPaid }
+    const { data, error } = await editable(db.from("payment_installments").update(patch), id).select()
+    dbError(error, "mark paid")
+    if (!data?.length) throw new Reject(LOCKED)
+    await writeAudit(db, { actor, action: "update", table: "payment_installments", rowId: id, before: { status: before.status }, after: patch })
+    await logActivity(db, String(before.event_id), "payment.received", `Payment received: ${before.label}`)
+    return { ok: true, message: `${before.label} marked paid.` }
   })
 }
 

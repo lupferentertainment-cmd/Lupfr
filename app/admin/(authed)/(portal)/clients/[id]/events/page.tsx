@@ -6,7 +6,10 @@ import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { PlanHead } from "@/components/portal/tracker"
 import { createEventAction, deleteEventAction, setRequestStatusAction, updateEventAction } from "../../../actions"
-import { loadAdminEvents, loadAdminServiceRequests, loadAdminServices } from "@/lib/portal/admin/data"
+import { DealPaymentsCard } from "@/components/portal/admin/installments"
+import {
+  loadAdminEvents, loadAdminInstallments, loadAdminPaymentSummaries, loadAdminServiceRequests, loadAdminServices,
+} from "@/lib/portal/admin/data"
 import { STAGE_LABEL, byDate, clientPhasePreview } from "@/lib/portal/admin/view-model"
 import { formatDate, money, requestLabel, todayInPortalTz } from "@/lib/portal/view-model"
 
@@ -28,7 +31,9 @@ export default async function AdminClientEventsPage({ params, searchParams }: { 
   )
   if (!event) return <section className="card"><EmptyBox title="No events yet.">Create one to get planning.</EmptyBox><div style={{ textAlign: "center" }}>{newEvent}</div></section>
 
-  const [services, requests] = await Promise.all([loadAdminServices(), loadAdminServiceRequests(event.id)])
+  const [services, requests, installments, summaries] = await Promise.all([
+    loadAdminServices(), loadAdminServiceRequests(event.id), loadAdminInstallments(id), loadAdminPaymentSummaries(),
+  ])
   const p = event.private
   const time = event.start_time ? `${event.start_time}${event.end_time ? ` – ${event.end_time}` : ""}` : event.time_note
 
@@ -69,6 +74,8 @@ export default async function AdminClientEventsPage({ params, searchParams }: { 
         </div>
         {event.brief ? <p style={{ color: "var(--mute)", marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>{event.brief}</p> : null}
       </section>
+
+      <DealPaymentsCard eventId={event.id} installments={installments.filter((i) => i.event_id === event.id)} summary={summaries.get(event.id)} today={today} />
 
       <section className="card">
         <PlanHead steps={event.steps} eyebrow="Planning" title="Where we're at." />

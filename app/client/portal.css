@@ -186,6 +186,75 @@
 .pt .due{white-space:nowrap;color:var(--mute);font-size:14px}
 .pt .due.late{color:#F08A92}
 .pt .amt{font:700 15px var(--font-mono);color:var(--champ);white-space:nowrap}
+/* Payment schedule (admin, condensed layout, owner 2026-12-05). One shared grid for event + installment rows:
+   [name 1fr] [collected/amount 128px right] [due 72px right] [status/action 104px centered], 16px gap. */
+.pt .pg{display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.pt .pg-grp{display:contents}
+.pt .pg-r{display:grid;grid-template-columns:minmax(0,1fr) 128px 72px 104px;column-gap:16px;align-items:center;border-top:1px solid var(--line)}
+.pt .pg-r.ev{min-height:56px}
+.pt .pg-r.in{min-height:40px;border-top-color:rgba(255,255,255,.04)}
+.pt .pg-r.in .pg-n{padding-left:16px}
+.pt .pg-r.in.void{opacity:.5}
+.pt .pg-h{min-height:28px;border-top:0;font:400 10px var(--font-mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--dim)}
+.pt .pg-n{display:flex;align-items:center;gap:8px;min-width:0}
+.pt .pg-n .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt .pg-r.ev .pg-n .t{font-weight:600;color:var(--cream)}
+.pt .pg-r.ev .pg-n .t a{color:inherit;text-decoration:none}
+.pt .pg-r.ev .pg-n .t a:hover{color:var(--champ)}
+.pt .pg-n small{display:block;font-weight:400;font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis}
+.pt .pg-r.in .pg-n .t{font-size:14px;color:var(--ink)}
+.pt .pg-a,.pt .pg-d{text-align:right;white-space:nowrap;font:400 13px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.pt .pg-r.ev .pg-a{color:var(--cream);font-weight:700}
+.pt .pg-a .of{color:var(--dim);font-weight:400}
+.pt .pg-d{color:var(--mute)}
+.pt .pg-d.bad{color:#F08A92}
+.pt .pg-h .pg-a,.pt .pg-h .pg-d{font:inherit;color:inherit}
+.pt .pg-s{display:flex;justify-content:center;align-items:center;min-width:0}
+.pt .pg-st{font:700 10px var(--font-mono);letter-spacing:.8px;text-transform:uppercase;white-space:nowrap;color:var(--mute)}
+.pt .pg-st.ok{color:var(--ok)}
+.pt .pg-st.g{color:var(--champ)}
+.pt .pg-st.bad{color:#F08A92}
+.pt .pg-st.dim{color:var(--dim)}
+.pt .btn.pg-btn{min-height:28px;height:28px;width:100%;padding:0 6px;font-size:10px;letter-spacing:.8px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.pt .btn.pg-btn:disabled{opacity:.75;cursor:not-allowed}
+.pt .btn.pg-btn.pri{box-shadow:none}
+.pt .pg-d.paid{color:var(--dim)}
+/* Single-event Payments card: header row (title + badge | + Add), then summary line, then the grid. */
+.pt .pcard{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center}
+.pt .pcard > *{grid-column:1 / -1}
+.pt .pcard > .pc-title{grid-column:1;grid-row:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
+.pt .pcard > .pc-add{grid-column:2;grid-row:1}
+.pt .pcard > .psline{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.pt .pc-link{color:inherit;text-decoration:none}
+.pt .pc-link:hover{color:var(--champ)}
+.pt .psline .pair{white-space:nowrap}
+.pt .pg-more{flex:none;width:28px;height:28px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--mute);cursor:pointer;font:700 15px/1 var(--font-mono)}
+.pt .pg-more:hover{border-color:var(--line);color:var(--champ)}
+.pt .psline{margin:2px 0 10px;font:400 12px var(--font-mono);letter-spacing:.4px;color:var(--mute);font-variant-numeric:tabular-nums}
+.pt .psline b{color:var(--cream);font-weight:700}
+.pt .psline b.gold{color:var(--champ)}
+.pt .psline b.bad{color:#F08A92}
+.pt .psline .sep{color:var(--dim)}
+.pt .menu-dialog .menu-body{display:flex;flex-direction:column;gap:14px}
+.pt .menu-dialog .mh{font:400 11px var(--font-mono);letter-spacing:1.6px;text-transform:uppercase;color:var(--gold);margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
+.pt .deal .dpay{display:flex;margin-top:4px}
+@media(max-width:760px){
+  /* Phone: name on its own line, the three value columns underneath (same order, narrower). */
+  .pt .pg-h{display:none}
+  .pt .pg-r{grid-template-columns:minmax(0,1fr) 64px 92px;grid-template-areas:"n n n" "a d s";column-gap:10px;row-gap:2px;padding:8px 0}
+  .pt .pg-r.ev{min-height:56px}
+  .pt .pg-r.in{min-height:40px}
+  .pt .pg-n{grid-area:n}
+  .pt .pg-a{grid-area:a;text-align:left}
+  .pt .pg-r.in .pg-a{padding-left:16px}
+  .pt .pg-d{grid-area:d}
+  .pt .pg-s{grid-area:s;justify-content:flex-end}
+  .pt .btn.pg-btn{height:34px;min-height:34px}
+  .pt .pg-more{width:36px;height:36px;margin-left:auto}
+  /* "+ Add installment" becomes a small text link at the bottom of the card. */
+  .pt .pcard > .pc-add{grid-column:1 / -1;grid-row:auto;order:10;justify-self:start;min-height:40px;padding:0;margin-top:6px;border:0;background:none;
+    font:400 12px var(--font-mono);letter-spacing:1.2px;color:var(--champ);text-decoration:underline;text-underline-offset:4px}
+}
 .pt .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:12px;overflow:hidden}
 .pt .bar i{display:block;height:100%;background:var(--brass);border-radius:4px}
 .pt .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bc)}

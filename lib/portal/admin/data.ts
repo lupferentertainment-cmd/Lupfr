@@ -2,7 +2,8 @@ import { cache } from "react"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { getPortalAdminClient } from "@/lib/portal/supabase/admin"
 import type {
-  ClientRow, DocumentRow, EventPrivateRow, EventRow, MessageRow, PaymentRow, ServiceRequestRow, ServiceRow, TodoRow,
+  ClientRow, DocumentRow, EventPrivateRow, EventRow, MessageRow, PaymentInstallmentRow, PaymentSummaryRow, ServiceRequestRow,
+  ServiceRow, TodoRow,
 } from "@/lib/portal/types"
 
 /**
@@ -53,10 +54,32 @@ export const loadAdminTodos = cache(async (clientId?: string) => {
   return must<TodoRow[]>(await q, "todos")
 })
 
-export const loadAdminPayments = cache(async (clientId?: string) => {
-  let q = adminDb().from("payments").select("*").order("due", { ascending: true, nullsFirst: false })
-  if (clientId) q = q.eq("client_id", clientId)
-  return must<PaymentRow[]>(await q, "payments").map((p) => ({ ...p, amount: Number(p.amount) }))
+/** Installment + its event's client id and name (for grouping/labels). Amounts normalized to numbers. */
+export type AdminInstallment = PaymentInstallmentRow & { client_id: string; event_name: string }
+
+export const loadAdminInstallments = cache(async (clientId?: string): Promise<AdminInstallment[]> => {
+  let q = adminDb().from("payment_installments").select("*, events!inner(client_id, name)")
+  if (clientId) q = q.eq("events.client_id", clientId)
+  const rows = must<(PaymentInstallmentRow & { events: { client_id: string; name: string } })[]>(await q, "installments")
+  return rows.map(({ events, ...i }) => ({
+    ...i,
+    amount_cents: Number(i.amount_cents),
+    amount_paid_cents: i.amount_paid_cents == null ? null : Number(i.amount_paid_cents),
+    client_id: events.client_id,
+    event_name: events.name,
+  }))
+})
+
+/** Derived per-event payment status (view event_payment_summary), keyed by event id. */
+export const loadAdminPaymentSummaries = cache(async (): Promise<Map<string, PaymentSummaryRow & { client_id: string }>> => {
+  const rows = must<(PaymentSummaryRow & { client_id: string })[]>(await adminDb().from("event_payment_summary").select("*"), "payment summary")
+  return new Map(rows.map((r) => [r.event_id, {
+    ...r,
+    total_contracted_cents: Number(r.total_contracted_cents),
+    total_paid_cents: Number(r.total_paid_cents),
+    balance_cents: Number(r.balance_cents),
+    next_due_amount_cents: r.next_due_amount_cents == null ? null : Number(r.next_due_amount_cents),
+  }]))
 })
 
 export const loadAdminMessages = cache(async (clientId?: string) => {

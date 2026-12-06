@@ -29,18 +29,49 @@ function Feedback({ result }: { result: AdminResult | null }) {
   return result.message ? <p className="note" role="status" style={{ margin: 0 }} data-admin-ok>{result.message}</p> : null
 }
 
-/** Inline form posting to an admin server action; shows the result and resets on success. */
+/**
+ * Inline form posting to an admin server action; shows the result and resets on success.
+ * `closeDialogOnOk`: when the form sits inside a <dialog> (e.g. a MenuDialog), close it after a successful save.
+ */
 export function ActionForm({
-  action, children, submitLabel = "Save", testId, resetOnOk = true, className,
-}: { action: Action; children: ReactNode; submitLabel?: string; testId?: string; resetOnOk?: boolean; className?: string }) {
+  action, children, submitLabel = "Save", testId, resetOnOk = true, className, closeDialogOnOk = false,
+}: {
+  action: Action; children: ReactNode; submitLabel?: string; testId?: string; resetOnOk?: boolean; className?: string; closeDialogOnOk?: boolean
+}) {
   const ref = useRef<HTMLFormElement>(null)
-  const { pending, result, submit } = useAdminAction(action, () => { if (resetOnOk) ref.current?.reset() })
+  const { pending, result, submit } = useAdminAction(action, () => {
+    if (resetOnOk) ref.current?.reset()
+    if (closeDialogOnOk) ref.current?.closest("dialog")?.close()
+  })
   return (
     <form ref={ref} action={submit} data-admin-form={testId} className={className}>
       {children}
       <Feedback result={result} />
       <button type="submit" className="btn pri" disabled={pending}>{pending ? "Saving…" : submitLabel}</button>
     </form>
+  )
+}
+
+/**
+ * Compact "⋯" row menu: opens a dialog (bottom sheet on phones) holding several independent forms/links,
+ * e.g. Edit / Mark paid / Delete for one installment. Keeps dense rows to a single small trigger.
+ */
+export function MenuDialog({ title, children, ariaLabel, testId }: { title: string; children: ReactNode; ariaLabel: string; testId?: string }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  return (
+    <>
+      <button type="button" className="pg-more" aria-label={ariaLabel} title={ariaLabel} onClick={() => dialog.current?.showModal()} data-admin-open={testId}>⋯</button>
+      <dialog ref={dialog} aria-label={title} className="menu-dialog">
+        <div className="menu-body">
+          {/* Focus lands on the title, not the first input, so opening the menu doesn't pop the iPhone keyboard. */}
+          <h2 tabIndex={-1} autoFocus style={{ outline: "none" }}>{title}</h2>
+          {children}
+          <div className="dfoot">
+            <button type="button" className="btn" onClick={() => dialog.current?.close()}>Close</button>
+          </div>
+        </div>
+      </dialog>
+    </>
   )
 }
 

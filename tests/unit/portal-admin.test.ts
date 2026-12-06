@@ -12,11 +12,10 @@ import {
 } from "@/lib/portal/admin/input"
 import {
   brandTiles, clientName, clientPhasePreview, inboxThreads, isProspect, matchesBrand, needsAttention, parseBrandFilter, parseStageFilter,
-  parseTodoFilter, paymentGroups, pipelineColumns, pipelineStats, todoMatches,
+  parseTodoFilter, pipelineColumns, pipelineStats, todoMatches,
 } from "@/lib/portal/admin/view-model"
 import { auditRow, writeAudit } from "@/lib/portal/admin/audit"
 import type { AdminEvent } from "@/lib/portal/admin/data"
-import type { PaymentRow } from "@/lib/portal/types"
 
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), "utf8")
@@ -132,12 +131,10 @@ describe("admin form input", () => {
 const ev = (o: Partial<AdminEvent>): AdminEvent => ({
   id: "e", client_id: "c", name: "E", start_time: null, end_time: null, venue: null, address: null, arrival_notes: null, dress_code: null,
   age_policy: null, ticket_url: null, day_of_contact: null, brand: null, sales_stage: "qualify", date: null, time_note: null, location: null,
-  guests: null, brief: null, addons: [], steps: Array(8).fill("todo"), created_at: "", updated_at: "", private: null, ...o,
+  guests: null, brief: null, addons: [], steps: Array(8).fill("todo"), contract_status: "draft", signed_at: null, signed_contract_path: null,
+  created_at: "", updated_at: "", private: null, ...o,
 })
 const priv = (value: number | null) => ({ value, value_note: null, contact: null, owner: null, status: null, next_action: null })
-const pay = (o: Partial<PaymentRow>): PaymentRow => ({
-  id: "p", client_id: "c", label: "x", amount: 0, due: null, paid: false, paid_via: null, pay_url: null, stripe_invoice_id: null, created_at: "", updated_at: "", ...o,
-})
 
 describe("admin dashboard view-model", () => {
   const events = [
@@ -147,8 +144,9 @@ describe("admin dashboard view-model", () => {
     ev({ id: "4", sales_stage: "wrapped", private: priv(1000), brand: "SEA//SIDE" }),
   ]
   it("keeps booked revenue and prospective budgets separate; blank budgets stay blank", () => {
-    const s = pipelineStats(events, [pay({ amount: 300, paid: true }), pay({ amount: 700 })])
-    expect(s).toMatchObject({ active: 3, prospective: 5000, prospectCount: 2, noBudget: 1, booked: 10000, bookedCount: 2, collected: 300, outstanding: 700 })
+    // Collected / outstanding come from event_payment_summary rows (cents) → dollars.
+    const s = pipelineStats(events, [{ total_paid_cents: 30000, balance_cents: 70000 }, { total_paid_cents: 5050, balance_cents: 0 }])
+    expect(s).toMatchObject({ active: 3, prospective: 5000, prospectCount: 2, noBudget: 1, booked: 10000, bookedCount: 2, collected: 350.5, outstanding: 700 })
     expect(isProspect("discovery")).toBe(true)
     expect(isProspect("booked")).toBe(false)
   })
@@ -165,14 +163,18 @@ describe("admin dashboard view-model", () => {
     expect(parseStageFilter("wrapped")).toBe("wrapped")
     expect(parseStageFilter("nope")).toBeNull()
   })
-  it("needs attention: LUPFR to-dos, unpaid payments, unanswered client messages", () => {
+  it("needs attention: LUPFR to-dos, open installments, unanswered client messages", () => {
     const items = needsAttention(
       [
         { owner: "lupfr", done: false, title: "Chase venue", due: "2026-12-10", client_id: "a" },
         { owner: "lupfr", done: true, title: "done", due: null, client_id: "a" },
         { owner: "client", done: false, title: "client's", due: null, client_id: "a" },
       ],
-      [{ paid: false, label: "Deposit", amount: 3000, due: "2026-12-05", client_id: "b" }, { paid: true, label: "x", amount: 1, due: null, client_id: "b" }],
+      [
+        { status: "invoiced", label: "Deposit", amount_cents: 300000, due_date: "2026-12-05", client_id: "b" },
+        { status: "paid", label: "x", amount_cents: 100, due_date: null, client_id: "b" },
+        { status: "void", label: "y", amount_cents: 100, due_date: null, client_id: "b" },
+      ],
       [
         { client_id: "a", author_role: "lupfr", text: "hi", created_at: "2026-12-01T00:00:00Z" },
         { client_id: "b", author_role: "client", text: "question?", created_at: "2026-12-02T00:00:00Z" },
@@ -199,9 +201,7 @@ describe("admin dashboard view-model", () => {
     const sql = read("supabase/migrations/0004_portal_client_events.sql")
     for (const phase of ["'Wrapped'", "'Event week'", "'Confirmed'", "'Planning'", "+ 7"]) expect(sql).toContain(phase)
   })
-  it("payment groups, to-do filters, client names", () => {
-    const g = paymentGroups([pay({ id: "late", due: "2026-12-01" }), pay({ id: "up", due: "2026-12-30" }), pay({ id: "tbd" }), pay({ id: "paid", paid: true })], "2026-12-03")
-    expect([g.overdue.map((p) => p.id), g.upcoming.map((p) => p.id), g.paid.map((p) => p.id)]).toEqual([["late"], ["up", "tbd"], ["paid"]])
+  it("to-do filters, client names", () => {
     expect(parseTodoFilter("complete")).toBe("complete")
     expect(parseTodoFilter(undefined)).toBe("open")
     expect([todoMatches({ done: true }, "open"), todoMatches({ done: true }, "complete"), todoMatches({ done: false }, "all")]).toEqual([false, true, true])

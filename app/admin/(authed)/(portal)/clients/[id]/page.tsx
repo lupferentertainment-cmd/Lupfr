@@ -5,7 +5,11 @@ import { Stat, clientHref } from "@/components/portal/admin/parts"
 import { BrandMark } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { addMemberAction, removeMemberAction, updateClientAction } from "../../actions"
-import { loadAdminClient, loadAdminEvents, loadAdminMembers, loadAdminPayments, loadAdminTodos } from "@/lib/portal/admin/data"
+import { DealBadgePill } from "@/components/portal/admin/installments"
+import {
+  loadAdminClient, loadAdminEvents, loadAdminInstallments, loadAdminMembers, loadAdminPaymentSummaries, loadAdminTodos,
+} from "@/lib/portal/admin/data"
+import { dealBadge, formatCents } from "@/lib/portal/admin/payments"
 import { STAGE_LABEL, byDate, clientPhasePreview } from "@/lib/portal/admin/view-model"
 import { formatDate, money, todayInPortalTz } from "@/lib/portal/view-model"
 
@@ -14,19 +18,20 @@ export const metadata: Metadata = { title: "Client" }
 export default async function AdminClientOverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const today = todayInPortalTz()
-  const [client, events, members, todos, payments] = await Promise.all([
-    loadAdminClient(id), loadAdminEvents(id), loadAdminMembers(id), loadAdminTodos(id), loadAdminPayments(id),
+  const [client, events, members, todos, installments, summaries] = await Promise.all([
+    loadAdminClient(id), loadAdminEvents(id), loadAdminMembers(id), loadAdminTodos(id), loadAdminInstallments(id), loadAdminPaymentSummaries(),
   ])
   if (!client) return null
   const open = todos.filter((t) => !t.done)
-  const outstanding = payments.filter((p) => !p.paid).reduce((s, p) => s + Number(p.amount), 0)
+  const outstanding = events.reduce((s, e) => s + (summaries.get(e.id)?.balance_cents ?? 0), 0)
+  const live = installments.filter((i) => i.status !== "void")
 
   return (
     <>
       <section className="grid3">
         <Stat label="Events" value={String(events.length)} note={events.map((e) => STAGE_LABEL[e.sales_stage]).join(" · ") || "No events yet"} />
         <Stat label="Open to-dos" value={String(open.length)} note={`${open.filter((t) => t.owner === "client").length} waiting on the client`} />
-        <Stat label="Outstanding" value={money(outstanding)} note={`${payments.filter((p) => p.paid).length} of ${payments.length} installments paid`} gold />
+        <Stat label="Outstanding" value={formatCents(outstanding)} note={`${live.filter((i) => i.status === "paid").length} of ${live.length} installments paid`} gold />
       </section>
 
       <section className="card" data-admin-client-events>
@@ -41,6 +46,7 @@ export default async function AdminClientOverviewPage({ params }: { params: Prom
               <b style={{ display: "block", fontWeight: 600 }}>{e.name}</b>
               <small style={{ color: "var(--mute)" }}>{formatDate(e.date)} · {e.private?.value != null ? money(e.private.value) : "No budget yet"}</small>
             </div>
+            <DealBadgePill badge={dealBadge(summaries.get(e.id))} />
             <span className="pill g">{STAGE_LABEL[e.sales_stage]}</span>
             <span className="pill" title="What the client sees">Client sees: {clientPhasePreview(e.sales_stage, e.date, today)}</span>
             <Link className="btn sm" href={clientHref(client.id, "events", e.id)}>Open →</Link>

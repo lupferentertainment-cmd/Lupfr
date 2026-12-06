@@ -61,6 +61,10 @@ export type EventRow = {
   brief: string | null
   addons: string[]
   steps: StepStatus[]
+  // 0005: contract status (signed_contract_path is admin-only; clients get has_signed_contract)
+  contract_status: ContractStatus
+  signed_at: string | null
+  signed_contract_path: string | null
   created_at: string
   updated_at: string
 }

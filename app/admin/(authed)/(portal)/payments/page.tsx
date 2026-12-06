@@ -1,35 +1,54 @@
 import type { Metadata } from "next"
-import { AdminPaymentRow, Stat } from "@/components/portal/admin/parts"
-import { EmptyBox, Group } from "@/components/portal/portal-shell"
-import { loadAdminClients, loadAdminPayments } from "@/lib/portal/admin/data"
-import { clientName, paymentGroups } from "@/lib/portal/admin/view-model"
-import { money, todayInPortalTz } from "@/lib/portal/view-model"
-import type { PaymentRow } from "@/lib/portal/types"
+import { EventPayRow, InstallmentRows, PaymentGrid, SummaryLine, summaryItems } from "@/components/portal/admin/installments"
+import { clientHref } from "@/components/portal/admin/parts"
+import { EmptyBox } from "@/components/portal/portal-shell"
+import { loadAdminClients, loadAdminEvents, loadAdminInstallments, loadAdminPaymentSummaries } from "@/lib/portal/admin/data"
+import { installmentDisplayStatus } from "@/lib/portal/admin/payments"
+import { clientName } from "@/lib/portal/admin/view-model"
+import { todayInPortalTz } from "@/lib/portal/view-model"
 
 export const metadata: Metadata = { title: "Payments" }
 
-const sum = (list: PaymentRow[]) => list.reduce((s, p) => s + Number(p.amount), 0)
-
+/**
+ * Every event that has a payment schedule, one condensed grid: event row + its installments. Order: anything
+ * overdue first, then by next due date (undated after), then paid-in-full events last.
+ * Totals come from event_payment_summary (the same numbers the deal pages show).
+ */
 export default async function AdminPaymentsPage() {
   const today = todayInPortalTz()
-  const [clients, payments] = await Promise.all([loadAdminClients(), loadAdminPayments()])
-  const g = paymentGroups(payments, today)
-  const section = (title: string, list: PaymentRow[], cls = "") => list.length ? (
-    <Group title={title} sub={`${list.length} · ${money(sum(list))}`} className={cls}>
-      {list.map((p) => <AdminPaymentRow key={p.id} payment={p} today={today} clientName={clientName(clients, p.client_id)} />)}
-    </Group>
-  ) : null
+  const [clients, events, installments, summaries] = await Promise.all([
+    loadAdminClients(), loadAdminEvents(), loadAdminInstallments(), loadAdminPaymentSummaries(),
+  ])
+  const withSchedule = events.filter((e) => installments.some((i) => i.event_id === e.id))
+  const rank = (id: string) => {
+    const s = summaries.get(id)
+    if (s?.has_overdue) return 0
+    return s && s.balance_cents > 0 ? 1 : 2
+  }
+  const ordered = withSchedule.sort((a, b) =>
+    rank(a.id) - rank(b.id)
+    || (summaries.get(a.id)?.next_due_date ?? "9999").localeCompare(summaries.get(b.id)?.next_due_date ?? "9999")
+    || a.name.localeCompare(b.name))
+  const totals = [...summaries.values()].reduce(
+    (t, s) => ({ total_contracted_cents: t.total_contracted_cents + s.total_contracted_cents, total_paid_cents: t.total_paid_cents + s.total_paid_cents, balance_cents: t.balance_cents + s.balance_cents }),
+    { total_contracted_cents: 0, total_paid_cents: 0, balance_cents: 0 },
+  )
+  const overdue = installments.filter((i) => installmentDisplayStatus(i, today) === "overdue").length
+
+  if (!ordered.length) {
+    return <section className="card"><EmptyBox title="No installments yet.">Add them from a deal&apos;s Payments card.</EmptyBox></section>
+  }
   return (
-    <>
-      <section className="grid3">
-        <Stat label="Scheduled" value={money(sum(payments))} note="All installments" />
-        <Stat label="Collected" value={money(sum(g.paid))} note="Marked paid" />
-        <Stat label="Outstanding" value={money(sum(g.overdue) + sum(g.upcoming))} note={`${g.overdue.length} overdue`} gold />
-      </section>
-      {section("Overdue", g.overdue, "late")}
-      {section("Upcoming", g.upcoming)}
-      {section("Paid", g.paid)}
-      {payments.length ? null : <section className="card"><EmptyBox title="No payments yet.">Add installments from a client&apos;s Payments tab.</EmptyBox></section>}
-    </>
+    <section className="card" data-admin-payment-totals>
+      <SummaryLine items={summaryItems(totals, overdue)} />
+      <PaymentGrid testId="all" withEvents>
+        {ordered.map((e) => (
+          <div key={e.id} className="pg-grp" role="rowgroup">
+            <EventPayRow eventId={e.id} name={e.name} sub={clientName(clients, e.client_id)} href={clientHref(e.client_id, "events", e.id)} summary={summaries.get(e.id)} today={today} />
+            <InstallmentRows installments={installments.filter((i) => i.event_id === e.id)} today={today} />
+          </div>
+        ))}
+      </PaymentGrid>
+    </section>
   )
 }

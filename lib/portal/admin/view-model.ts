@@ -1,8 +1,9 @@
 import type { AdminEvent } from "@/lib/portal/admin/data"
-import { daysUntil, isOverdue } from "@/lib/portal/view-model"
+import { formatCents } from "@/lib/portal/admin/payments"
+import { daysUntil } from "@/lib/portal/view-model"
 import {
-  PORTAL_BRANDS, SALES_STAGES, type ClientPhase, type ClientRow, type MessageRow, type PaymentRow, type PortalBrand, type SalesStage,
-  type TodoRow,
+  PORTAL_BRANDS, SALES_STAGES, type ClientPhase, type ClientRow, type MessageRow, type PaymentInstallmentRow, type PaymentSummaryRow,
+  type PortalBrand, type SalesStage, type TodoRow,
 } from "@/lib/portal/types"
 
 /** Admin-only labels. Never render these on /client (clients see a phase, not a stage). */
@@ -36,8 +37,17 @@ const value = (e: AdminEvent) => e.private?.value ?? 0
 
 export const byDate = (a: { date: string | null }, b: { date: string | null }) => (a.date ?? "9999").localeCompare(b.date ?? "9999")
 
-/** Booked revenue and prospective budgets stay separate; blank budgets stay blank (counted, not zeroed into averages). */
-export function pipelineStats(events: AdminEvent[], payments: Pick<PaymentRow, "amount" | "paid">[]) {
+/**
+ * Booked revenue and prospective budgets stay separate; blank budgets stay blank (counted, not zeroed into averages).
+ * Collected / outstanding come from event_payment_summary (cents) and are returned in dollars.
+ */
+export function pipelineStats(events: AdminEvent[], summaries: Iterable<Pick<PaymentSummaryRow, "total_paid_cents" | "balance_cents">>) {
+  let collectedCents = 0
+  let outstandingCents = 0
+  for (const s of summaries) {
+    collectedCents += Number(s.total_paid_cents)
+    outstandingCents += Number(s.balance_cents)
+  }
   const prospects = events.filter((e) => isProspect(e.sales_stage))
   const booked = events.filter((e) => !isProspect(e.sales_stage))
   return {
@@ -47,8 +57,8 @@ export function pipelineStats(events: AdminEvent[], payments: Pick<PaymentRow, "
     noBudget: prospects.filter((e) => e.private?.value == null).length,
     booked: booked.reduce((s, e) => s + value(e), 0),
     bookedCount: booked.length,
-    collected: payments.filter((p) => p.paid).reduce((s, p) => s + Number(p.amount), 0),
-    outstanding: payments.filter((p) => !p.paid).reduce((s, p) => s + Number(p.amount), 0),
+    collected: collectedCents / 100,
+    outstanding: outstandingCents / 100,
   }
 }
 
@@ -69,16 +79,16 @@ export function pipelineColumns(events: AdminEvent[], filter: BrandFilter) {
 
 export type AttentionItem = { kind: "To-do" | "Payment" | "Reply"; text: string; date: string | null; clientId: string }
 
-/** Open LUPFR to-dos, unpaid installments, and threads whose last message is from the client. */
+/** Open LUPFR to-dos, open (scheduled/invoiced) installments, and threads whose last message is from the client. */
 export function needsAttention(
   todos: Pick<TodoRow, "owner" | "done" | "title" | "due" | "client_id">[],
-  payments: Pick<PaymentRow, "paid" | "label" | "amount" | "due" | "client_id">[],
+  installments: (Pick<PaymentInstallmentRow, "status" | "label" | "amount_cents" | "due_date"> & { client_id: string })[],
   messages: Pick<MessageRow, "client_id" | "author_role" | "text" | "created_at">[],
 ): AttentionItem[] {
   const items: AttentionItem[] = [
     ...todos.filter((t) => !t.done && t.owner === "lupfr").map((t) => ({ kind: "To-do" as const, text: t.title, date: t.due, clientId: t.client_id })),
-    ...payments.filter((p) => !p.paid).map((p) => ({
-      kind: "Payment" as const, text: `${p.label} · $${Number(p.amount).toLocaleString("en-US")}`, date: p.due, clientId: p.client_id,
+    ...installments.filter((i) => i.status === "scheduled" || i.status === "invoiced").map((i) => ({
+      kind: "Payment" as const, text: `${i.label} · ${formatCents(i.amount_cents)}`, date: i.due_date, clientId: i.client_id,
     })),
     ...inboxThreads(messages).filter((t) => t.replyNeeded).map((t) => ({
       kind: "Reply" as const, text: t.last.text, date: t.last.created_at.slice(0, 10), clientId: t.clientId,
@@ -105,15 +115,6 @@ export function parseTodoFilter(v: string | string[] | undefined): TodoFilter {
   return v === "all" || v === "complete" ? v : "open"
 }
 export const todoMatches = (t: Pick<TodoRow, "done">, f: TodoFilter) => f === "all" || (f === "open" ? !t.done : t.done)
-
-export function paymentGroups(payments: PaymentRow[], today: string) {
-  const byDue = (a: PaymentRow, b: PaymentRow) => (a.due ?? "9999").localeCompare(b.due ?? "9999")
-  return {
-    overdue: payments.filter((p) => isOverdue(p, today)).sort(byDue),
-    upcoming: payments.filter((p) => !p.paid && !isOverdue(p, today)).sort(byDue),
-    paid: payments.filter((p) => p.paid).sort(byDue),
-  }
-}
 
 /**
  * What the client sees for this event — mirrors the CASE in migration 0004 (`client_events.phase`).

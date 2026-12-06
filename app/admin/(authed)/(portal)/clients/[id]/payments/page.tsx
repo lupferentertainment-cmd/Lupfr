@@ -1,42 +1,41 @@
 import type { Metadata } from "next"
-import { SheetForm } from "@/components/portal/admin/action-form"
-import { AdminPaymentRow, Stat } from "@/components/portal/admin/parts"
-import { Group } from "@/components/portal/portal-shell"
-import { addPaymentAction } from "../../../actions"
-import { loadAdminPayments } from "@/lib/portal/admin/data"
-import { paymentGroups } from "@/lib/portal/admin/view-model"
-import { money, todayInPortalTz } from "@/lib/portal/view-model"
+import Link from "next/link"
+import { DealPaymentsCard, SummaryLine, summaryItems } from "@/components/portal/admin/installments"
+import { clientHref } from "@/components/portal/admin/parts"
+import { EmptyBox } from "@/components/portal/portal-shell"
+import { loadAdminEvents, loadAdminInstallments, loadAdminPaymentSummaries } from "@/lib/portal/admin/data"
+import { installmentDisplayStatus } from "@/lib/portal/admin/payments"
+import { byDate } from "@/lib/portal/admin/view-model"
+import { formatDate, todayInPortalTz } from "@/lib/portal/view-model"
 
 export const metadata: Metadata = { title: "Client payments" }
 
+/** One condensed payment schedule per event (installments belong to an event, migration 0005). */
 export default async function AdminClientPaymentsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const today = todayInPortalTz()
-  const payments = await loadAdminPayments(id)
-  const g = paymentGroups(payments, today)
-  const sum = (l: typeof payments) => l.reduce((s, p) => s + Number(p.amount), 0)
+  const [events, installments, summaries] = await Promise.all([loadAdminEvents(id), loadAdminInstallments(id), loadAdminPaymentSummaries()])
+  if (!events.length) {
+    return <section className="card"><EmptyBox title="No events yet.">Payment schedules belong to an event. Create the event first.</EmptyBox></section>
+  }
+  const totals = events.reduce(
+    (t, e) => {
+      const s = summaries.get(e.id)
+      return s ? { total_contracted_cents: t.total_contracted_cents + s.total_contracted_cents, total_paid_cents: t.total_paid_cents + s.total_paid_cents, balance_cents: t.balance_cents + s.balance_cents } : t
+    },
+    { total_contracted_cents: 0, total_paid_cents: 0, balance_cents: 0 },
+  )
+  const overdue = installments.filter((i) => installmentDisplayStatus(i, today) === "overdue").length
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <SheetForm label="+ Add payment" title="Add installment" action={addPaymentAction} testId="add-payment" buttonClass="btn pri">
-          <input type="hidden" name="client_id" value={id} />
-          <label>Label<input name="label" required maxLength={120} placeholder="Deposit" /></label>
-          <label>Amount ($)<input name="amount" required inputMode="decimal" /></label>
-          <label>Due date<input name="due" type="date" /></label>
-        </SheetForm>
-      </div>
-      <section className="grid3">
-        <Stat label="Scheduled" value={money(sum(payments))} note={`${payments.length} installments`} />
-        <Stat label="Collected" value={money(sum(g.paid))} note="Marked paid" />
-        <Stat label="Outstanding" value={money(sum(g.overdue) + sum(g.upcoming))} note={`${g.overdue.length} overdue`} gold />
-      </section>
-      {(["overdue", "upcoming", "paid"] as const).map((k) => g[k].length ? (
-        <Group key={k} title={k[0].toUpperCase() + k.slice(1)} sub={`${g[k].length} · ${money(sum(g[k]))}`} className={k === "overdue" ? "late" : ""}>
-          {g[k].map((p) => <AdminPaymentRow key={p.id} payment={p} today={today} />)}
-        </Group>
-      ) : null)}
-      {payments.length ? null : <p className="note">No installments yet.</p>}
-      <p className="note">Payment instructions and per-installment pay links come in the next step.</p>
+      {events.length > 1 ? <SummaryLine items={summaryItems(totals, overdue)} /> : null}
+      {[...events].sort(byDate).map((e) => (
+        <DealPaymentsCard
+          key={e.id} eventId={e.id}
+          title={<><Link href={clientHref(id, "events", e.id)} className="pc-link">{e.name}</Link> <span className="lbl" style={{ marginLeft: 6 }}>{formatDate(e.date)}</span></>}
+          installments={installments.filter((i) => i.event_id === e.id)} summary={summaries.get(e.id)} today={today}
+        />
+      ))}
     </>
   )
 }

@@ -1,0 +1,113 @@
+import type {
+  InstallmentDisplayStatus, InstallmentStatus, PaymentInstallmentRow, PaymentMethod, PaymentSummaryRow,
+} from "@/lib/portal/types"
+
+/**
+ * Admin payment-schedule helpers (pure; unit-tested). Stored statuses come from migration 0005.
+ * "Overdue" is derived with the same rule as the SQL views: scheduled|invoiced AND due before today
+ * (Pacific). Totals and deal badges come from `event_payment_summary` (Postgres is the source of truth).
+ */
+
+const MAX_CENTS = 10_000_000_000 // $100M sanity cap
+
+/** "$6,340" / "6340.5" → cents. Blank → null; invalid, zero or negative → undefined. */
+export function parseAmountCents(value: unknown): number | null | undefined {
+  if (value === null || value === undefined) return null
+  if (typeof value !== "string") return undefined
+  const clean = value.replace(/[$,\s]/g, "")
+  if (!clean) return null
+  if (!/^\d+(\.\d{1,2})?$/.test(clean)) return undefined
+  const [whole, frac = ""] = clean.split(".")
+  const cents = Number(whole) * 100 + Number(frac.padEnd(2, "0"))
+  return cents > 0 && cents <= MAX_CENTS ? cents : undefined
+}
+
+export function formatCents(cents: number | string | null | undefined): string {
+  const n = Number(cents ?? 0)
+  const dollars = (Number.isFinite(n) ? n : 0) / 100
+  const whole = Number.isInteger(dollars)
+  return `$${dollars.toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`
+}
+
+/** Cents → the editor's input value ("6340" / "6340.50"). */
+export const centsToInput = (cents: number | string) => {
+  const n = Number(cents)
+  return n % 100 ? (n / 100).toFixed(2) : String(n / 100)
+}
+
+export function installmentDisplayStatus(
+  i: Pick<PaymentInstallmentRow, "status" | "due_date">, today: string,
+): InstallmentDisplayStatus | "void" {
+  if ((i.status === "scheduled" || i.status === "invoiced") && i.due_date && i.due_date < today) return "overdue"
+  return i.status
+}
+
+export const STATUS_LABEL: Record<InstallmentDisplayStatus | "void", string> = {
+  scheduled: "Scheduled", invoiced: "Invoiced", paid: "Paid", overdue: "Overdue", void: "Void", refunded: "Refunded",
+}
+
+/** Spec: invoiced or paid installments are locked (no edit/delete). Anything already on Stripe is locked too. */
+export function isLocked(i: Pick<PaymentInstallmentRow, "status" | "stripe_invoice_id">): boolean {
+  return i.status !== "scheduled" || i.stripe_invoice_id !== null
+}
+
+/** Statuses an installment may still be edited / deleted / marked paid from (DB-side guard uses the same). */
+export const EDITABLE_STATUS: InstallmentStatus = "scheduled"
+
+export const MANUAL_METHODS = ["check", "zelle", "other"] as const satisfies readonly PaymentMethod[]
+export type ManualMethod = (typeof MANUAL_METHODS)[number]
+export const METHOD_LABEL: Record<PaymentMethod, string> = { stripe: "Stripe", check: "Check", zelle: "Zelle", other: "Other" }
+export const parseManualMethod = (v: unknown): ManualMethod | null =>
+  typeof v === "string" && (MANUAL_METHODS as readonly string[]).includes(v) ? (v as ManualMethod) : null
+
+export type DealBadge = { kind: "paid" | "due" | "overdue"; label: string }
+
+/** Deals-list badge: Overdue beats Balance due; Paid in full needs a contract total and no balance. */
+export function dealBadge(
+  s: Pick<PaymentSummaryRow, "total_contracted_cents" | "balance_cents" | "has_overdue" | "installment_count"> | null | undefined,
+): DealBadge | null {
+  if (!s || !s.installment_count || Number(s.total_contracted_cents) <= 0) return null
+  if (s.has_overdue) return { kind: "overdue", label: "Overdue" }
+  if (Number(s.balance_cents) <= 0) return { kind: "paid", label: "Paid in full" }
+  return { kind: "due", label: "Balance due" }
+}
+
+/** Stored timestamp for a manual payment date: 20:00Z (noon/1pm Pacific) so the Pacific calendar date never shifts. */
+export const paidAtFromDate = (date: string) => `${date}T20:00:00Z`
+
+export function sortInstallments<T extends Pick<PaymentInstallmentRow, "due_date" | "created_at">>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || a.created_at.localeCompare(b.created_at))
+}
+
+/** Admin-wide grouping (Payments page). Void rows are left out. */
+export function installmentGroups<T extends Pick<PaymentInstallmentRow, "status" | "due_date" | "created_at">>(rows: T[], today: string) {
+  const live = sortInstallments(rows.filter((r) => r.status !== "void"))
+  const open = live.filter((r) => r.status === "scheduled" || r.status === "invoiced")
+  return {
+    overdue: open.filter((r) => installmentDisplayStatus(r, today) === "overdue"),
+    upcoming: open.filter((r) => installmentDisplayStatus(r, today) !== "overdue"),
+    paid: live.filter((r) => r.status === "paid" || r.status === "refunded"),
+  }
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/**
+ * Compact date for the 72px due column: "Jan 15". The 2-digit year is added ("Jan ’28") only when the date is more
+ * than ~11 months from today, where the month alone would be ambiguous. Blank → "TBD". UTC date math only.
+ */
+export function shortDate(date: string | null | undefined, today: string): string {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return "TBD"
+  const [y, m, d] = date.split("-").map(Number)
+  const [ty, tm, td] = today.split("-").map(Number)
+  const days = Math.abs(Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86_400_000
+  return days <= 330 ? `${MONTHS[m - 1]} ${d}` : `${MONTHS[m - 1]} ’${String(y).slice(2)}`
+}
+
+/** The next unpaid installment (earliest due; undated last) — the only row that gets the action button. */
+export function nextUnpaid<T extends Pick<PaymentInstallmentRow, "status" | "due_date" | "created_at">>(rows: T[]): T | null {
+  return sortInstallments(rows.filter((r) => r.status === "scheduled" || r.status === "invoiced"))[0] ?? null
+}
+
+/** Sum of amounts (cents) — e.g. a group subtotal. */
+export const sumCents = (rows: Pick<PaymentInstallmentRow, "amount_cents">[]) => rows.reduce((s, r) => s + Number(r.amount_cents), 0)
