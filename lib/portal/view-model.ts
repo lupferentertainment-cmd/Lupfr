@@ -103,12 +103,14 @@ export function nextMove(todos: ClientTodoRow[]): ClientTodoRow | null {
 }
 
 
-export type DocStatusView = { label: string; tone: "ok" | "g" } | null
+/** `text` = plain muted status line (no pill). */
+export type DocStatusView = { label: string; tone: "ok" | "g" | "text" } | null
 
 export function documentStatus(d: Pick<DocumentRow, "category" | "status">): DocStatusView {
   if (d.category !== "agreement") return null
   if (d.status === "signed") return { label: "Signed", tone: "ok" }
-  if (d.status === "awaiting_signature") return { label: "Needs your signature", tone: "g" }
+  // No e-sign in the portal (owner, 2026-12-05): plain muted text, not a badge or a call to action.
+  if (d.status === "awaiting_signature") return { label: "Awaiting signature — your producer will send it", tone: "text" }
   return { label: "Draft", tone: "g" }
 }
 

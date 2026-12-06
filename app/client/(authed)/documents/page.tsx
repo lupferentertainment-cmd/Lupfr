@@ -24,8 +24,9 @@ function DocRow({ d }: { d: ClientDocumentRow }) {
       <div className="f">
         {link ? <a href={link} target="_blank" rel="noopener noreferrer">{d.name} ↗</a> : <b>{d.name}</b>}
         <small>{[d.kind, formatDate(created), d.created_by_role === "client" ? "You" : "LUPFR"].filter(Boolean).join(" · ")}</small>
+        {st?.tone === "text" ? <small className="dnote" data-portal-doc-status>{st.label}</small> : null}
       </div>
-      {st ? <span className={`pill ${st.tone}`}>{st.label}</span> : null}
+      {st && st.tone !== "text" ? <span className={`pill ${st.tone}`} data-portal-doc-status>{st.label}</span> : null}
     </div>
   )
 }

@@ -68,7 +68,7 @@ describe("to-dos, payments, documents, messages", () => {
     expect(money("x")).toBe("$0")
   })
   it("document status pills (agreements only)", () => {
-    expect(documentStatus({ category: "agreement", status: "awaiting_signature" })).toEqual({ label: "Needs your signature", tone: "g" })
+    expect(documentStatus({ category: "agreement", status: "awaiting_signature" })).toEqual({ label: "Awaiting signature — your producer will send it", tone: "text" })
     expect(documentStatus({ category: "agreement", status: "signed" })?.label).toBe("Signed")
     expect(documentStatus({ category: "agreement", status: null })?.label).toBe("Draft")
     expect(documentStatus({ category: "shared", status: null })).toBeNull()

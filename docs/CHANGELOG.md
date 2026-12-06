@@ -6,6 +6,8 @@ All notable project changes are recorded here.
 
 ### Added
 
+- **Client go-live fixes (owner, 2026-12-05).** No service prices anywhere in `/client` (no per-card price ranges, no "$5,000 / $1,500 minimum" footnote, no "indicative" copy; `loadServices()` drops `price_label` server-side whatever `show_prices` says). No e-sign: agreements awaiting signature show plain muted text "Awaiting signature — your producer will send it", and a sent contract's next step has no sign link. Overview: payment box labelled "Next payment", to-do box "Your to-do".
+
 - **Client portal Phase 4: Stripe payments view (owner, 2026-12-05).** `/client` now reads `client_installments`, `client_payment_summary` and `client_activity` (the legacy `payments` table is no longer read by client pages). New 4-segment progress strip (Signed · Deposit · Payments · Event) with a Next step box on Overview, Events and Payments; balance card; installment list with **Pay now** (Stripe hosted invoice) and **Receipt**; signed contract download via new `GET /api/portal/contract/[eventId]` (client-session membership check, then a 60s signed URL); client-safe timeline on Events. No manual payment instructions on `/client`. Mobile-first at 390px. `verify-portal-pages` and `verify-portal-admin` cover it.
 
 - **Flat bone primary buttons across the portal (owner, 2026-12-05).** `.btn.pri` / `.btn.au` drop the brass gradient and glow for flat bone (cream hover): Send invoice, + Add installment (desktop; iPhone keeps the text link), + New deal, sheet actions, client Mark done. Sign-in buttons match: new `portalPrimaryButtonClass` for /client/login and the confirm step, and /admin/login. Brass remains on non-button accents.

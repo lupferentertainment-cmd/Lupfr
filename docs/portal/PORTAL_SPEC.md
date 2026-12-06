@@ -44,7 +44,8 @@ Only booked clients go into the portal. Prospects and the sales pipeline can be 
 ## Pages (all in the prototype)
 - Navigation: no workspace switcher. Admin lands on the Dashboard (pipeline); sidebar = Dashboard, Events, To-dos, Payments, Messages, Clients across all clients. Clicking a deal/client opens that client's page (`/admin/clients/[id]/…`) with a "← Dashboard" button, breadcrumb (Dashboard / Clients / Client) and section tabs (Overview, Events, To-dos, Documents, Payments, Messages). Browser back works. Clients see only their own sidebar sections.
 - `/admin` portal section: Pipeline (KPIs, brand filter, 5 sales-stage columns, Needs attention), Events, To-dos, Payments, Inbox, Clients (+ add client, add member → magic-link invite), **Update queue** (approve/reject AI-proposed changes; approved changes write + audit_log).
-- `/client` client workspace: Overview (hero + countdown, planning steps, next move, "Add services" menu by category with Starter/Elevated/Premium tiers and indicative prices (admin can hide prices), note), Events, To-dos, Documents, Payments (Pay now → instructions dialog + "I've sent payment" → message), Messages.
+- `/client` client workspace: Overview (hero + countdown, planning steps, "Your to-do", "Add services" menu by category with Starter/Elevated/Premium tiers, note), Events, To-dos, Documents, Payments (Stripe invoices, Phase 4 below), Messages.
+- **Client go-live rules (owner, 2026-12-05).** **No prices anywhere in `/client`** except the client's own contract and payment amounts: no service price ranges on the cards and no "$5,000 full-service / $1,500 minimum" footnote, whatever `portal_settings.show_prices` says (the loader drops `price_label` server-side). **No e-sign for now:** an agreement awaiting signature shows plain muted text "Awaiting signature — your producer will send it" (no badge, no button); a sent contract's next step reads "Contract awaiting signature — your producer will send it" with no link. Overview labels: the payment box is **"Next payment"** (the contract step keeps "Next step"), the to-do box is **"Your to-do"**.
 
 ## Rules
 - Booked revenue and prospective budgets are separate; blank budgets stay blank.
@@ -107,8 +108,9 @@ Stripe payment status only** — no vendor costs, margins, venue agreements, ban
     "Invoice coming before [due date]" with no Pay link.
   - **No manual payment instructions on `/client`** (owner, 2026-12-05): every client payment goes through a Stripe
     invoice. This replaces the earlier "keep instructions as a fallback" rule. Admin "Mark paid manually" stays.
-  - **Built (2026-12-05).** Strip + Next step on Overview (under the hero), Events and Payments. Contract next steps:
-    draft → "Your contract is being prepared"; sent → "Sign your contract" (Documents ›). Paid in full after the
+  - **Built (2026-12-05).** Strip + Next step on Overview (under the hero), Events and Payments; the box is labelled
+    "Next payment" for payment steps and "Next step" for contract steps. Contract next steps: draft → "Your
+    contract is being prepared"; sent → "Contract awaiting signature — your producer will send it" (no link). Paid in full after the
     event date → "Paid in full — thank you"; no installments yet → "Your payment schedule is on its way". Dates read
     "Jan 15" (year added when more than ~10 months away).
   - Payments page, per event that has a schedule or a sent/signed contract: Contracted · Paid · Balance + bar; one

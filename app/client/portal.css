@@ -297,6 +297,7 @@
 .pt .drow .f{min-width:0}
 .pt .drow .f a,.pt .drow .f b{font-weight:600;overflow-wrap:anywhere}
 .pt .drow small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+.pt .drow small.dnote{color:var(--mute);font-style:italic}
 .pt .pbtn{border:0;cursor:pointer}
 .pt .dact{display:flex;gap:6px;flex:none}
 .pt .grp.priv{background:repeating-linear-gradient(-45deg,transparent 0 14px,rgba(255,255,255,.015) 14px 28px),var(--card);border-style:dashed}

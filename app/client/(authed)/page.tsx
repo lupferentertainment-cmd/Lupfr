@@ -8,7 +8,7 @@ import { MarkDoneButton } from "@/components/portal/todo-check"
 import { PlanHead, Tracker } from "@/components/portal/tracker"
 import { StatusCard } from "@/components/portal/event-money"
 import {
-  getPortalContext, loadDocuments, loadEventMoney, loadEvents, loadMessages, loadServiceRequests, loadServices, loadShowPrices, loadTodos,
+  getPortalContext, loadDocuments, loadEventMoney, loadEvents, loadMessages, loadServiceRequests, loadServices, loadTodos,
 } from "@/lib/portal/data"
 import { cents, dayLabel } from "@/lib/portal/client-payments"
 import {
@@ -34,7 +34,7 @@ export default async function PortalOverviewPage() {
     )
   }
 
-  const [services, requests, showPrices, money] = await Promise.all([loadServices(), loadServiceRequests(event.id), loadShowPrices(), loadEventMoney(event.id)])
+  const [services, requests, money] = await Promise.all([loadServices(), loadServiceRequests(event.id), loadEventMoney(event.id)])
   const summary = money.summaries[0] ?? null
   const live = liveRequests(requests, event.id)
   const days = daysUntil(event.date, today)
@@ -74,7 +74,7 @@ export default async function PortalOverviewPage() {
         <Tracker steps={event.steps} />
         <div className="next">
           <div>
-            <div className="lbl gold">Your next move</div>
+            <div className="lbl gold">Your to-do</div>
             <div className="t" data-portal-next>{next ? next.title : "You're all caught up."}</div>
             {next?.due ? <small style={{ color: "var(--mute)" }}>Due {formatDate(next.due)}</small> : null}
           </div>
@@ -110,10 +110,7 @@ export default async function PortalOverviewPage() {
             <div className="lbl gold">(02) Level it up</div>
             <h2 style={{ marginTop: 8, fontSize: "clamp(34px,5vw,52px)" }}>Add services.</h2>
           </div>
-          <p style={{ maxWidth: 380 }}>
-            Mix and match what your event needs.{" "}
-            {showPrices ? "Prices are indicative — your producer confirms one fixed quote." : "Your producer will quote each one."}
-          </p>
+          <p style={{ maxWidth: 380 }}>Mix and match what your event needs. Your producer will quote each one.</p>
         </div>
         {Object.keys(live).length ? (
           <div className="sel">
@@ -121,11 +118,8 @@ export default async function PortalOverviewPage() {
             {Object.values(live).map((r) => <span key={r.id} className="pill g">{requestLabel(r, services)}</span>)}
           </div>
         ) : null}
+        {/* No prices anywhere in /client (owner, 2026-12-05): no per-card prices, no minimums. */}
         <ServicesPicker eventId={event.id} services={services} requests={live} />
-        <p className="note">
-          Indicative only; not a binding offer. Venue, food, alcohol, vehicles, merch units and talent fees are passed through at cost.
-          Full-service events start at $5,000; a single service ordered on its own has a $1,500 minimum.
-        </p>
       </section>
 
       <section className="card" style={{ background: "var(--card2)" }}>

@@ -66,12 +66,13 @@ describe("progress strip (Signed · Deposit · Payments · Event)", () => {
 describe("next step", () => {
   it("an unsigned contract comes first", () => {
     const pay = row({ display_status: "invoiced", pay_url: "https://invoice.stripe.com/i/x", due_date: "2027-01-15" })
-    expect(nextStep(ev("draft"), [pay], TODAY)).toEqual({ text: "Your contract is being prepared" })
-    expect(nextStep(ev("sent"), [pay], TODAY)).toMatchObject({ text: "Sign your contract", href: "/client/documents" })
+    expect(nextStep(ev("draft"), [pay], TODAY)).toEqual({ kind: "contract", text: "Your contract is being prepared" })
+    // No e-sign: a sent contract is plain text, no sign call to action or link.
+    expect(nextStep(ev("sent"), [pay], TODAY)).toEqual({ kind: "contract", text: "Contract awaiting signature — your producer will send it" })
   })
   it("invoiced → its own label + due date and a Pay link to the Stripe invoice", () => {
     const s = nextStep(ev(), [row({ label: "Installment 2", display_status: "invoiced", pay_url: "https://invoice.stripe.com/i/x", due_date: "2027-01-15" })], TODAY)
-    expect(s).toEqual({ text: "Installment 2 due Jan 15", href: "https://invoice.stripe.com/i/x", linkLabel: "Pay", external: true, late: false })
+    expect(s).toEqual({ kind: "payment", text: "Installment 2 due Jan 15", href: "https://invoice.stripe.com/i/x", linkLabel: "Pay", late: false })
   })
   it("overdue says 'was due' and is flagged; undated invoice is ready to pay", () => {
     expect(nextStep(ev(), [row({ display_status: "overdue", pay_url: "https://invoice.stripe.com/i/x", due_date: "2026-11-28" })], TODAY))
@@ -79,13 +80,13 @@ describe("next step", () => {
     expect(nextStep(ev(), [row({ display_status: "invoiced", pay_url: "https://invoice.stripe.com/i/x" })], TODAY).text).toBe("Deposit is ready to pay")
   })
   it("not invoiced yet → 'invoice coming before …', no Pay link; unsafe pay_url never linked", () => {
-    expect(nextStep(ev(), [row({ label: "Final payment", due_date: "2027-02-01" })], TODAY)).toEqual({ text: "Final payment: invoice coming before Feb 1" })
-    expect(nextStep(ev(), [row({})], TODAY)).toEqual({ text: "Deposit: invoice coming soon" })
+    expect(nextStep(ev(), [row({ label: "Final payment", due_date: "2027-02-01" })], TODAY)).toEqual({ kind: "payment", text: "Final payment: invoice coming before Feb 1" })
+    expect(nextStep(ev(), [row({})], TODAY)).toEqual({ kind: "payment", text: "Deposit: invoice coming soon" })
     expect(nextStep(ev(), [row({ display_status: "invoiced", pay_url: "javascript:alert(1)", due_date: "2027-02-01" })], TODAY).href).toBeUndefined()
   })
   it("nothing open → paid in full (see you on the date), or the schedule is on its way", () => {
     const paid = row({ display_status: "paid", amount_paid_cents: 100_000 })
-    expect(nextStep(ev("signed", "2027-02-06"), [paid], TODAY)).toEqual({ text: "Paid in full — see you Feb 6" })
+    expect(nextStep(ev("signed", "2027-02-06"), [paid], TODAY)).toEqual({ kind: "payment", text: "Paid in full — see you Feb 6" })
     expect(nextStep(ev("signed", "2026-11-01"), [paid], TODAY).text).toBe("Paid in full — thank you")
     expect(nextStep(ev("signed", null), [paid], TODAY).text).toBe("Paid in full — thank you")
     expect(nextStep(ev(), [], TODAY).text).toBe("Your payment schedule is on its way")
@@ -101,6 +102,14 @@ describe("client view wiring", () => {
     for (const f of ["app/client/(authed)/page.tsx", "app/client/(authed)/payments/page.tsx", "app/client/(authed)/events/page.tsx"]) {
       expect(read(f), f).not.toMatch(/loadPayments|instructions|Zelle|Venmo/i)
     }
+  })
+
+  it("no prices in /client: loader strips price_label; no price copy or minimums on the overview", () => {
+    expect(read("lib/portal/data.ts")).toContain("tiers: s.tiers.map(({ tier, description }) => ({ tier, description }))")
+    expect(read("components/portal/services-picker.tsx")).not.toContain("price_label")
+    const overview = read("app/client/(authed)/page.tsx")
+    expect(overview).not.toMatch(/\$5,000|\$1,500|Prices are indicative|showPrices|loadShowPrices/)
+    expect(overview).toContain("Your to-do")
   })
 
   it("contract download proves membership with the caller's own session before touching the service role", () => {

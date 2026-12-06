@@ -51,14 +51,16 @@ describe("portal Tracker", () => {
 describe("portal ServicesPicker", () => {
   const services = [svc("production", "core"), svc("media", "core"), svc("planning", "plan")]
 
-  it("filters by category and switches tier (description, price, hidden tier input)", () => {
+  it("filters by category and switches tier (description, hidden tier input; never a price)", () => {
     const { container } = render(<ServicesPicker eventId="e1" services={services} requests={{}} />)
     expect(container.querySelectorAll("[data-portal-service]")).toHaveLength(2)
     const card = container.querySelector('[data-portal-service="media"]') as HTMLElement
     expect(within(card).getByText("media starter desc")).toBeInTheDocument()
     fireEvent.click(within(card).getByRole("button", { name: "Premium" }))
     expect(within(card).getByText("media premium desc")).toBeInTheDocument()
-    expect(within(card).getByText("$premium")).toBeInTheDocument()
+    // Even if a price slipped through, the card never renders one (owner, 2026-12-05).
+    expect(within(card).queryByText("$premium")).toBeNull()
+    expect(card.querySelector(".svp")).toBeNull()
     expect((card.querySelector('input[name="tier"]') as HTMLInputElement).value).toBe("premium")
     fireEvent.click(screen.getByRole("tab", { name: "Planning & creative" }))
     expect(container.querySelectorAll("[data-portal-service]")).toHaveLength(1)

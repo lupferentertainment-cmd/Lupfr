@@ -51,7 +51,8 @@ export function progressStrip(event: EventFields, rows: ClientInstallmentRow[], 
   })
 }
 
-export type NextStep = { text: string; href?: string; linkLabel?: string; external?: boolean; late?: boolean }
+/** `kind` picks the box label: "Next payment" for payment steps, "Next step" for the contract. */
+export type NextStep = { kind: "contract" | "payment"; text: string; href?: string; linkLabel?: string; late?: boolean }
 
 /**
  * The one thing the client should do or expect next. An unsigned contract comes first; then the next open
@@ -59,8 +60,9 @@ export type NextStep = { text: string; href?: string; linkLabel?: string; extern
  * is a Stripe invoice to pay.
  */
 export function nextStep(event: EventFields, rows: ClientInstallmentRow[], today: string): NextStep {
-  if (event.contract_status === "draft") return { text: "Your contract is being prepared" }
-  if (event.contract_status === "sent") return { text: "Sign your contract", href: "/client/documents", linkLabel: "Documents" }
+  // No e-sign in the portal (owner, 2026-12-05): the producer sends the contract; no sign call to action here.
+  if (event.contract_status === "draft") return { kind: "contract", text: "Your contract is being prepared" }
+  if (event.contract_status === "sent") return { kind: "contract", text: "Contract awaiting signature — your producer will send it" }
   const sorted = sortClientInstallments(rows)
   const next = sorted.find(isOpen)
   if (next) {
@@ -69,16 +71,16 @@ export function nextStep(event: EventFields, rows: ClientInstallmentRow[], today
     if (pay) {
       const late = next.display_status === "overdue"
       return {
-        text: due ? `${next.label} ${late ? "was due" : "due"} ${due}` : `${next.label} is ready to pay`,
-        href: pay, linkLabel: "Pay", external: true, late,
+        kind: "payment", text: due ? `${next.label} ${late ? "was due" : "due"} ${due}` : `${next.label} is ready to pay`,
+        href: pay, linkLabel: "Pay", late,
       }
     }
-    return { text: due ? `${next.label}: invoice coming before ${due}` : `${next.label}: invoice coming soon` }
+    return { kind: "payment", text: due ? `${next.label}: invoice coming before ${due}` : `${next.label}: invoice coming soon` }
   }
   if (sorted.length) {
-    return { text: event.date && event.date >= today ? `Paid in full — see you ${dayLabel(event.date, today)}` : "Paid in full — thank you" }
+    return { kind: "payment", text: event.date && event.date >= today ? `Paid in full — see you ${dayLabel(event.date, today)}` : "Paid in full — thank you" }
   }
-  return { text: "Your payment schedule is on its way" }
+  return { kind: "payment", text: "Your payment schedule is on its way" }
 }
 
 export const CLIENT_STATUS: Record<InstallmentDisplayStatus, { label: string; tone: "" | "ok" | "late" | "dim" }> = {

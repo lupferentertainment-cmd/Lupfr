@@ -14,7 +14,7 @@ type Props = {
 
 /**
  * "Add services": category tabs, a tier picker per service, Request / Switch / Remove.
- * Prices come from the client_services view, which already dropped them when hidden.
+ * No prices in /client (owner, 2026-12-05): loadServices drops them before they get here.
  */
 export function ServicesPicker({ eventId, services, requests }: Props) {
   const [category, setCategory] = useState<string>(SERVICE_CATEGORIES[0][0])
@@ -44,7 +44,6 @@ export function ServicesPicker({ eventId, services, requests }: Props) {
                   <h3>{s.name}</h3>
                   {s.subtitle ? <span>{s.subtitle}</span> : null}
                 </div>
-                {info?.price_label ? <b className="svp">{info.price_label}</b> : null}
               </div>
               <div className="seg" role="group" aria-label={`${s.name} tier`}>
                 {SERVICE_TIERS.map((t) => (

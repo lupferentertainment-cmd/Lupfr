@@ -1,4 +1,3 @@
-import Link from "next/link"
 import {
   CLIENT_STATUS, cents, dayLabel, nextStep, pacificDay, progressStrip, sortClientInstallments,
 } from "@/lib/portal/client-payments"
@@ -30,15 +29,11 @@ export function StatusCard({ event, rows, summary, today, title }: {
         ))}
       </ol>
       <div className={`cx-next${next.late ? " late" : ""}`} data-portal-next-step>
-        <span className="cx-next-l">Next step</span>
+        <span className="cx-next-l" data-portal-next-label>{next.kind === "payment" ? "Next payment" : "Next step"}</span>
         <div className="cx-next-r">
           <b data-portal-next-text>{next.text}</b>
           {next.href ? (
-            next.external ? (
-              <a className="cx-link" href={next.href} target="_blank" rel="noopener noreferrer" data-portal-next-pay>{next.linkLabel} ›</a>
-            ) : (
-              <Link className="cx-link" href={next.href}>{next.linkLabel} ›</Link>
-            )
+            <a className="cx-link" href={next.href} target="_blank" rel="noopener noreferrer" data-portal-next-pay>{next.linkLabel} ›</a>
           ) : null}
         </div>
       </div>

@@ -14,7 +14,7 @@
  *     `type`, internal to-do titles, internal documents, and anything of client B
  *   - the phase pill is client-facing (Planning / Confirmed / Event week / Wrapped)
  *   - ticking a to-do, posting a message, requesting + removing a service work
- *   - hidden prices never reach the page
+ *   - service prices never reach the page (whatever show_prices says)
  *   - the client switcher only offers the member's own clients
  *   - no horizontal overflow at 320 / 390 / 430 px; iPhone screenshots at 390 px
  * Everything it creates is deleted at the end (also on failure).
@@ -207,6 +207,8 @@ try {
     check("overview: no big countdown block", (await page.locator(".count").count()) === 0)
     check("sign out is a small text link", (await page.locator('[data-portal-signout].lnk').count()) === 1 && (await page.locator('[data-portal-signout].btn').count()) === 0)
     check("overview: next move = client to-do", (await page.locator("[data-portal-next]").innerText()).includes("Send final guest list"))
+    check("overview: to-do box labelled 'Your to-do'", g.text.toUpperCase().includes("YOUR TO-DO") && !/your next move/i.test(g.text))
+    check("overview: payment box labelled 'Next payment'", (await page.locator("[data-portal-next-label]").innerText()).trim().toUpperCase() === "NEXT PAYMENT")
     check("overview: LUPFR note shown", g.text.includes("Venue is locked in"))
     check("overview: tracker 8 steps", (await page.locator("[data-portal-tracker] li").count()) === 8)
     const ev2 = await grab(page, `/client/events?event=${A.event2.id}`)
@@ -236,7 +238,10 @@ try {
   {
     const g = await grab(page, "/client/documents")
     check("documents: agreement + 2 shared", (await page.locator("[data-portal-doc]").count()) === 3)
-    check("documents: needs-signature pill", g.text.toUpperCase().includes("NEEDS YOUR SIGNATURE"))
+    // No e-sign (owner, 2026-12-05): plain muted text, not a badge.
+    const awaiting = page.locator("[data-portal-doc-status]", { hasText: "Awaiting signature — your producer will send it" })
+    check("documents: awaiting signature is plain text, not a pill", (await awaiting.count()) === 1 && (await awaiting.evaluate((el) => !el.classList.contains("pill") && el.tagName === "SMALL")))
+    check("documents: no 'Needs your signature' call to action", !/needs your signature|sign now/i.test(g.text))
     check("documents: javascript: link not rendered as a link", (await page.locator('a[href^="javascript:"]').count()) === 0)
     if (process.env.PORTAL_DEBUG) console.log("js-link context:", g.dom.slice(Math.max(0, g.dom.indexOf("javascript:alert") - 200), g.dom.indexOf("javascript:alert") + 40))
   }
@@ -269,7 +274,8 @@ try {
     check("events: timeline shows client-safe entries only (newest first)", tl.join(",") === "invoice.sent,payment.received", tl.join(","))
     assertNever("events (timeline)", [ev.raw, ev.dom])
     await grab(page, `/client/events?event=${A.event2.id}`)
-    check("events 2: unsigned contract is the next step", (await page.locator("[data-portal-next-text]").innerText()).trim() === "Your contract is being prepared")
+    check("events 2: unsigned contract is the next step", (await page.locator("[data-portal-next-text]").innerText()).trim() === "Your contract is being prepared"
+      && (await page.locator("[data-portal-next-label]").innerText()).trim().toUpperCase() === "NEXT STEP")
     const ov = await grab(page, "/client")
     check("overview: strip + remaining $7,000", (await page.locator("[data-portal-status]").count()) === 1 && (await page.locator("[data-portal-remaining]").innerText()).trim() === "$7,000")
     assertNever("overview (phase 4)", [ov.raw, ov.dom])
@@ -319,15 +325,20 @@ try {
     check("services: remove sets removed", after.length === 1 && after[0].status === "removed")
   }
 
-  // 8. Hidden prices never reach the page.
+  // 8. No service prices anywhere in /client (owner, 2026-12-05), whatever the admin show_prices setting says.
   {
     prevShowPrices = must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "settings").show_prices
-    const shown = await grab(page, "/client")
-    check("prices: visible when enabled", priceLabels.some((p) => shown.raw.includes(p)))
-    must(await admin.from("portal_settings").update({ show_prices: false }).eq("id", true), "hide prices")
-    const hidden = await grab(page, "/client")
-    check("prices: none in HTML/RSC when hidden", !priceLabels.some((p) => hidden.raw.includes(p) || hidden.dom.includes(p)))
-    check("prices: copy says producer will quote", hidden.text.includes("Your producer will quote each one."))
+    for (const setting of [true, false]) {
+      must(await admin.from("portal_settings").update({ show_prices: setting }).eq("id", true), "set prices")
+      for (const path of ["/client", "/client/events"]) {
+        const g = await grab(page, path)
+        check(`prices: no service price in ${path} HTML/RSC (show_prices=${setting})`, !priceLabels.some((p) => g.raw.includes(p) || g.dom.includes(p)))
+        check(`prices: no minimums or "indicative" copy in ${path} (show_prices=${setting})`, !/\$5,000|\$1,500|indicative|price_label/i.test(g.raw))
+      }
+    }
+    const g = await grab(page, "/client")
+    check("prices: copy says producer will quote", g.text.includes("Your producer will quote each one."))
+    check("services: tiers, descriptions and Add to event still there", (await page.locator(".svc .seg button").count()) >= 3 && (await page.locator("[data-portal-service-request]").count()) > 0)
     must(await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true), "restore prices")
     prevShowPrices = null
   }
@@ -357,7 +368,7 @@ try {
         }
         if (SHOTS && width === 390) {
           await p.screenshot({ path: `${SHOTS}/${key}-390.png` })
-          if (["overview", "events", "payments"].includes(key)) {
+          if (["overview", "events", "payments", "documents"].includes(key)) {
             // Full-page capture: park the fixed tab bar at the page bottom so it doesn't land mid-image.
             const styleEl = await p.addStyleTag({ content: ".pt nav{position:absolute!important;bottom:auto!important;top:calc(100% - 80px)!important}.pt{position:relative}" })
             await p.screenshot({ path: `${SHOTS}/${key}-390-full.png`, fullPage: true })
@@ -369,7 +380,7 @@ try {
     await phone.close()
     if (SHOTS) {
       await page.setViewportSize({ width: 1440, height: 900 })
-      for (const [key, path] of PAGES.filter(([k]) => ["overview", "events", "payments"].includes(k))) {
+      for (const [key, path] of PAGES.filter(([k]) => ["overview", "events", "payments", "documents"].includes(k))) {
         await page.goto(`${BASE}${path}`)
         await page.waitForLoadState("networkidle")
         await page.screenshot({ path: `${SHOTS}/${key}-1440-full.png`, fullPage: true })

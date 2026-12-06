@@ -96,13 +96,15 @@ export const loadDocuments = cache(async (clientId: string) =>
 export const loadMessages = cache(async (clientId: string) =>
   must<MessageRow[]>(await (await db()).from("messages").select(MESSAGE_COLUMNS).eq("client_id", clientId).order("created_at"), "messages"))
 
+/**
+ * Services for "Add services". No prices anywhere in /client (owner, 2026-12-05): `price_label` is dropped here,
+ * on the server, whatever `portal_settings.show_prices` says, so it never reaches the page or its RSC payload.
+ */
 export const loadServices = cache(async () =>
-  must<ClientServiceRow[]>(await (await db()).from("client_services").select(SERVICE_COLUMNS).order("sort"), "services"))
+  must<ClientServiceRow[]>(await (await db()).from("client_services").select(SERVICE_COLUMNS).order("sort"), "services").map((s) => ({
+    ...s,
+    tiers: s.tiers.map(({ tier, description }) => ({ tier, description })),
+  })))
 
 export const loadServiceRequests = cache(async (eventId: string) =>
   must<ClientServiceRequestRow[]>(await (await db()).from("service_requests").select(REQUEST_COLUMNS).eq("event_id", eventId), "service requests"))
-
-export const loadShowPrices = cache(async () => {
-  const rows = must<{ show_prices: boolean }[]>(await (await db()).from("portal_settings").select("show_prices"), "portal settings")
-  return rows[0]?.show_prices ?? true
-})
