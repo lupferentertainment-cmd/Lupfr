@@ -349,7 +349,11 @@ describe("portal admin guards (static)", () => {
     }
     for (const d of ["app", "components", "lib"]) walk(d)
     const importers = files.filter((f) => /portal\/supabase\/admin["']/.test(read(f)))
-    expect(importers.sort()).toEqual(["app/admin/(authed)/(portal)/actions.ts", "app/admin/(authed)/(portal)/layout.tsx", "lib/portal/admin/data.ts"].sort())
+    // + the Stripe webhook route (spec: "Webhook uses the service role, server-side only"); it verifies the Stripe
+    // signature before using the client (tests/unit/portal-stripe-webhook.test.ts).
+    expect(importers.sort()).toEqual([
+      "app/admin/(authed)/(portal)/actions.ts", "app/admin/(authed)/(portal)/layout.tsx", "lib/portal/admin/data.ts", "app/api/stripe/webhook/route.ts",
+    ].sort())
     const adminDataUsers = files.filter((f) => /portal\/admin\/data["']/.test(read(f)) && !f.endsWith("lib/portal/admin/view-model.ts"))
     for (const f of [...importers, ...adminDataUsers]) {
       expect(f.startsWith("app/client") || f.startsWith("components/portal/") && !f.startsWith("components/portal/admin/"), f).toBe(false)

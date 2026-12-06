@@ -109,6 +109,36 @@ Phone numbers are validated with a permissive phone pattern. Emails, when presen
 
 ---
 
+## POST /api/stripe/webhook
+
+**Purpose.** Stripe → client portal payment status (Phase 3). Code: `app/api/stripe/webhook/route.ts`, `lib/portal/stripe-webhook.ts`.
+
+**Auth.** Stripe signature only: the `Stripe-Signature` header is verified over the **raw** body with `STRIPE_WEBHOOK_SECRET` (`constructEventAsync`) before anything else. Body limit 1 MB. Uses the portal service role server-side.
+
+**Events.**
+
+| Stripe event | Effect (only on the installment that already carries this invoice id) |
+|---|---|
+| `invoice.finalized`, `invoice.sent` | stays `invoiced`; refresh hosted/PDF URLs and `invoice_due_date` |
+| `invoice.paid` | `invoiced` → `paid`, `paid_at`, `amount_paid_cents`; client-safe "Payment received: {label}" |
+| `invoice.payment_failed` | stays `invoiced`; admin-only `payment.failed` |
+| `invoice.voided`, `invoice.marked_uncollectible` | `invoiced` → `void`; admin-only `invoice.voided` |
+| `charge.refunded` | full: `paid` → `refunded` + client-safe "Payment refunded: {label}"; partial: admin-only `payment.partial_refund` |
+
+Installment lookup: `metadata.installment_id`, else `stripe_invoice_id`. Rows not yet claimed by Send invoice are never changed (`invoice.paid` for one → `500`, so Stripe retries). Event and row `livemode` must match this server's Stripe mode.
+
+**Idempotency.** `event.id` is inserted into `stripe_events` first; a repeat delivery is a no-op. If handling fails, the id is released and the response is `500` so Stripe retries.
+
+**Responses.** Never echo the payload.
+
+- `200`: `{ "received": true, "result": "handled" | "duplicate" | "ignored" }` (ignored = unhandled type, other Stripe mode, or not a portal invoice)
+- `400`: missing or invalid signature
+- `413`: body over 1 MB
+- `500`: `{ "received": true, "result": "retry" }` (Stripe retries)
+- `503`: `STRIPE_WEBHOOK_SECRET`, `STRIPE_SECRET_KEY` or the portal service role not configured (Stripe retries)
+
+---
+
 ## POST /admin/api/login
 
 **Purpose.** Authenticate the shared operator credential and set the `lupfr_admin_session` cookie. Used only by `/admin/login`.
@@ -235,7 +265,9 @@ Not public HTTP APIs: Next.js server actions in `app/admin/(authed)/(portal)/act
 | Clients + members | `createClientAction`, `updateClientAction`, `addMemberAction` (invite / link + email; 20/hour), `removeMemberAction` |
 | Events | `createEventAction` (+ `event_private`), `updateEventAction`, `deleteEventAction` (`confirm` must be `DELETE`), `cycleStepAction`, `setRequestStatusAction` |
 | To-dos | `addTodoAction` (owner, optional `client_label`), `toggleTodoAdminAction`, `deleteTodoAction` |
-| Payments | `addPaymentAction`, `togglePaidAction`, `deletePaymentAction` |
+| Payments (installments) | `addInstallmentAction`, `updateInstallmentAction`, `deleteInstallmentAction`, `markInstallmentPaidAction` (check / Zelle / other; scheduled rows only, guarded in the DB) |
+| Stripe | `sendInvoiceAction` (bill-to email + required due date; 30/hour), `voidInvoiceAction` (invoiced rows; refused if paid in Stripe) |
+| Contract | `createContractUploadAction` (one-time signed upload target), `confirmContractUploadAction` (PDF in `client-docs/{client_id}/agreement/` → contract signed) |
 | Messages | `postAdminMessageAction` (`author_role='lupfr'`, null `author_id`) |
 | Documents | `addDocumentLinkAction` (https only; category agreement/shared/internal), `setDocumentStatusAction` (agreements), `deleteDocumentAction` |
 | Settings | `setShowPricesAction` |

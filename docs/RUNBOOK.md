@@ -83,6 +83,8 @@ Migration `0004_portal_client_events.sql` (applied 2026-12-03) removed clients' 
 - **Invite a client.** `/admin/clients/<id>` → Members → Add member. A new email gets the Invite email; someone who already has a portal login gets the membership plus a sign-in link. "Couldn't send the invite" usually means the Supabase email rate limit or SMTP; see Supabase → Logs → Auth. Removing a member only removes the membership (the login stays, with "No portal access yet").
 - **Admin 2FA lost device.** Run `bun scripts/admin-totp-setup.mjs` again in your own terminal (replaces the secret in `.env.local`), then `bun scripts/admin-totp-setup.mjs --vercel` and redeploy. To switch 2FA off in an emergency, delete `ADMIN_TOTP_SECRET` in Vercel and redeploy.
 - **Audit.** Every portal admin write adds an `audit_log` row (actor, table, row, before/after). It is insert-only.
+- **A Stripe payment didn't show as paid.** Stripe → Developers → Webhooks → the endpoint → event deliveries. `400` = wrong `STRIPE_WEBHOOK_SECRET` for that endpoint/mode; `503` = env missing on that deployment (Stripe retries for 3 days, so fix the env and the backlog drains); `500` = handler error or the invoice was paid before Send invoice saved it (retried automatically). Use "Resend" on the event after fixing; repeats are safe (`stripe_events` makes them no-ops). Vercel logs show `[stripe webhook] <event id> <type>: …` only, never payload. ACH bank payments arrive as `invoice.paid` days after the client pays.
+- **Rotate the webhook secret.** Stripe → the endpoint → Roll secret, then update `STRIPE_WEBHOOK_SECRET` in that Vercel environment and redeploy.
 
 ## Credential rotation
 
