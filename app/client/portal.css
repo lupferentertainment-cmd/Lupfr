@@ -236,6 +236,8 @@
 .pt .psline b.bad{color:#F08A92}
 .pt .psline .sep{color:var(--dim)}
 .pt .menu-dialog .menu-body{display:flex;flex-direction:column;gap:14px}
+.pt label.confirm-row{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:14px;line-height:1.4;color:var(--ink)}
+.pt label.confirm-row input{width:20px;height:20px;min-height:0;flex:none;margin:1px 0 0;padding:0;accent-color:var(--gold)}
 .pt .menu-dialog .mh{font:400 11px var(--font-mono);letter-spacing:1.6px;text-transform:uppercase;color:var(--gold);margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
 .pt .deal .dpay{display:flex;margin-top:4px}
 @media(max-width:760px){

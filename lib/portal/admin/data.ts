@@ -102,6 +102,34 @@ export const loadAdminMembers = cache(async (clientId: string): Promise<AdminMem
   return members.map((m) => ({ ...m, email: email.get(m.user_id) ?? null }))
 })
 
+/** client_id → bill-to email for Send invoice (the client's first portal member). Two queries for all clients. */
+export const loadBillingEmails = cache(async (): Promise<Map<string, string>> => {
+  const db = adminDb()
+  const members = must<{ client_id: string; user_id: string }[]>(
+    await db.from("client_members").select("client_id, user_id").order("created_at"), "billing members")
+  if (!members.length) return new Map()
+  const profiles = must<{ id: string; email: string | null }[]>(
+    await db.from("profiles").select("id, email").in("id", [...new Set(members.map((m) => m.user_id))]), "billing profiles")
+  const email = new Map(profiles.map((p) => [p.id, p.email]))
+  const out = new Map<string, string>()
+  for (const m of members) {
+    const e = email.get(m.user_id)
+    if (e && !out.has(m.client_id)) out.set(m.client_id, e)
+  }
+  return out
+})
+
+/** 10-minute signed link to an event's signed contract PDF (private bucket), or null. */
+export async function signedContractUrl(path: string | null): Promise<string | null> {
+  if (!path) return null
+  const { data, error } = await adminDb().storage.from("client-docs").createSignedUrl(path, 600)
+  if (error) {
+    console.error(`[portal admin] signed contract url: ${error.message}`)
+    return null
+  }
+  return data.signedUrl
+}
+
 export const loadAdminMemberCounts = cache(async () => {
   const rows = must<{ client_id: string }[]>(await adminDb().from("client_members").select("client_id"), "member counts")
   const counts = new Map<string, number>()

@@ -2,22 +2,27 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 import { ActionButton, ActionForm, MenuDialog, SheetForm } from "@/components/portal/admin/action-form"
 import {
-  addInstallmentAction, deleteInstallmentAction, markInstallmentPaidAction, updateInstallmentAction,
+  addInstallmentAction, deleteInstallmentAction, markInstallmentPaidAction, sendInvoiceAction, updateInstallmentAction, voidInvoiceAction,
 } from "@/app/admin/(authed)/(portal)/actions"
+import { stripeMode } from "@/lib/portal/stripe"
 import type { AdminInstallment } from "@/lib/portal/admin/data"
 import {
   MANUAL_METHODS, METHOD_LABEL, STATUS_LABEL, centsToInput, dealBadge, formatCents, installmentDisplayStatus, isLocked, nextUnpaid,
   shortDate, sortInstallments, type DealBadge,
 } from "@/lib/portal/admin/payments"
 import type { PaymentSummaryRow } from "@/lib/portal/types"
-import { formatDate, safeHttpsUrl } from "@/lib/portal/view-model"
+import { formatDate, safeHttpsUrl, todayInPortalTz } from "@/lib/portal/view-model"
+
+/** Timestamp → its calendar day in the portal's time zone (Stripe paid_at is a real UTC instant). */
+const pacificDay = (iso: string) => todayInPortalTz(new Date(iso))
 
 /**
  * Admin payment schedule — condensed layout (owner, 2026-12-05). One shared 4-column grid for event rows and
  * installment rows: [name: flexible] [collected/amount: 128px, right] [due: 72px, right] [status/action: 104px,
  * centered], 16px gap; 56px event rows, 40px installment rows indented 16px, tabular numbers (CSS `.pg`).
  * Only the next unpaid installment gets the action (Send invoice → once invoiced "Invoice ↗"); every other row shows
- * its status. Edit / Mark paid / Delete (and invoice links) live in each row's "⋯" menu. Pay links are client-side only.
+ * its status. Edit / Mark paid / Delete (and invoice links + Void) live in each row's "⋯" menu. Pay links are
+ * client-side only. SERVER component (reads the Stripe mode); never import it from a "use client" file.
  * Totals come from event_payment_summary; lock rules from lib/portal/admin/payments.
  */
 
@@ -128,7 +133,7 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
     <MenuDialog title={i.label} ariaLabel={`More for ${i.label}`} testId={`installment-menu-${i.id}`}>
       <p className="note" style={{ margin: 0 }}>
         {formatCents(i.amount_cents)} · {i.due_date ? `due ${formatDate(i.due_date)}` : "no due date"} · {STATUS_LABEL[installmentDisplayStatus(i, today)]}
-        {paid ? ` · ${METHOD_LABEL[i.method]}, ${i.paid_at ? formatDate(i.paid_at.slice(0, 10)) : "date not recorded"}${
+        {paid ? ` · ${METHOD_LABEL[i.method]}, ${i.paid_at ? formatDate(pacificDay(i.paid_at)) : "date not recorded"}${
           i.amount_paid_cents != null && i.amount_paid_cents !== i.amount_cents ? `, ${formatCents(i.amount_paid_cents)} received` : ""}` : ""}
       </p>
       {invoiceUrl || pdfUrl ? (
@@ -136,6 +141,16 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
           {invoiceUrl ? <a className="btn sm" href={invoiceUrl} target="_blank" rel="noopener noreferrer">Invoice ↗</a> : null}
           {pdfUrl ? <a className="btn sm" href={pdfUrl} target="_blank" rel="noopener noreferrer">PDF ↗</a> : null}
         </div>
+      ) : null}
+      {i.status === "invoiced" && i.stripe_invoice_id ? (
+        <>
+          <h3 className="mh">Void invoice</h3>
+          <ActionForm action={voidInvoiceAction} submitLabel="Void invoice" testId={`void-invoice-${i.id}`} resetOnOk={false} closeDialogOnOk>
+            <input type="hidden" name="id" value={i.id} />
+            <label className="confirm-row"><input type="checkbox" name="confirm" required /> Void it in Stripe. The client can no longer pay this invoice.</label>
+            <p className="note" style={{ margin: 0 }}>The installment is kept as Void. Add a new installment to bill again.</p>
+          </ActionForm>
+        </>
       ) : null}
       {locked ? (
         <p className="note" style={{ margin: 0 }}>Invoiced or paid installments are locked.</p>
@@ -167,26 +182,51 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
   )
 }
 
+/**
+ * Send invoice sheet: confirms amount + bill-to email, requires a due date (owner rule: asked for when missing).
+ * A due date already past → the Stripe invoice is due 7 days after sending; the schedule keeps its date.
+ */
+function SendInvoiceSheet({ i, today, billTo }: { i: AdminInstallment; today: string; billTo: string | null }) {
+  const mode = stripeMode()
+  const pastDue = Boolean(i.due_date && i.due_date < today)
+  return (
+    // Filled primary when it can be sent; outlined when the due date is missing (the sheet asks for one).
+    <SheetForm
+      label="Send invoice" title={`Send invoice — ${i.label}`} action={sendInvoiceAction} submitLabel="Send invoice"
+      testId="send-invoice" buttonClass={`btn pg-btn${i.due_date ? " pri" : ""}`}
+    >
+      <input type="hidden" name="id" value={i.id} />
+      <p className="note" style={{ margin: 0 }}>
+        <b style={{ color: "var(--cream)" }}>{formatCents(i.amount_cents)}</b> · {i.event_name} · card or US bank account (ACH). Stripe emails the invoice.
+      </p>
+      <label>Bill to (email)<input name="email" type="email" required autoComplete="off" defaultValue={billTo ?? ""} placeholder="client@example.com" /></label>
+      <label>Due date<input name="due_date" type="date" required defaultValue={i.due_date ?? ""} /></label>
+      {pastDue ? (
+        <p className="note" style={{ margin: 0 }} data-admin-past-due>
+          This due date has passed, so the invoice will be due 7 days after sending. The schedule keeps {formatDate(i.due_date)}.
+        </p>
+      ) : null}
+      {mode === "test" ? <p className="note" style={{ margin: 0 }} data-admin-stripe-mode="test">Stripe test mode: no real email or charge.</p> : null}
+      {mode === null ? <p className="note" role="alert" style={{ margin: 0, color: "#E8907A" }}>Stripe isn&apos;t configured on this server.</p> : null}
+    </SheetForm>
+  )
+}
+
 /** 40px installment row. `isNext` = the next unpaid installment: the only row with the action button. */
-export function InstallmentRow({ i, today, isNext }: { i: AdminInstallment; today: string; isNext: boolean }) {
+export function InstallmentRow({ i, today, isNext, billTo = null }: { i: AdminInstallment; today: string; isNext: boolean; billTo?: string | null }) {
   const status = installmentDisplayStatus(i, today)
   const invoiceUrl = safeHttpsUrl(i.hosted_invoice_url)
   let action: ReactNode
   if (isNext && i.status === "invoiced" && invoiceUrl) {
     action = <a className="btn pg-btn" href={invoiceUrl} target="_blank" rel="noopener noreferrer" data-admin-action="open-invoice">Invoice ↗</a>
   } else if (isNext && i.status === "scheduled") {
-    // Filled primary when it can be sent; outlined when the due date is missing (Send invoice asks for one first).
-    action = (
-      <button type="button" className={`btn pg-btn${i.due_date ? " pri" : ""}`} disabled title="Stripe invoicing is the next step" data-admin-action="send-invoice">
-        Send invoice
-      </button>
-    )
+    action = <SendInvoiceSheet i={i} today={today} billTo={billTo} />
   } else {
     action = <span className={`pg-st ${STATUS_TONE[status]}`} data-admin-installment-status>{STATUS_LABEL[status]}</span>
   }
   // Paid / refunded rows show when the money arrived (muted) instead of the old due date.
   const paidRow = i.status === "paid" || i.status === "refunded"
-  const due = paidRow ? (i.paid_at ? shortDate(i.paid_at.slice(0, 10), today) : "—") : shortDate(i.due_date, today)
+  const due = paidRow ? (i.paid_at ? shortDate(pacificDay(i.paid_at), today) : "—") : shortDate(i.due_date, today)
   return (
     <div className={`pg-r in${status === "void" ? " void" : ""}`} role="row" data-admin-installment={i.id} data-status={status} data-next={isNext || undefined}>
       <span className="pg-n" role="cell">
@@ -201,14 +241,14 @@ export function InstallmentRow({ i, today, isNext }: { i: AdminInstallment; toda
 }
 
 /** All installment rows of one event, sorted; void rows last and dimmed. */
-export function InstallmentRows({ installments, today }: { installments: AdminInstallment[]; today: string }) {
+export function InstallmentRows({ installments, today, billTo = null }: { installments: AdminInstallment[]; today: string; billTo?: string | null }) {
   const sorted = sortInstallments(installments)
   const live = sorted.filter((r) => r.status !== "void")
   const voided = sorted.filter((r) => r.status === "void")
   const next = nextUnpaid(live)
   return (
     <>
-      {[...live, ...voided].map((i) => <InstallmentRow key={i.id} i={i} today={today} isNext={i.id === next?.id} />)}
+      {[...live, ...voided].map((i) => <InstallmentRow key={i.id} i={i} today={today} isNext={i.id === next?.id} billTo={billTo} />)}
     </>
   )
 }
@@ -219,8 +259,9 @@ export function InstallmentRows({ installments, today }: { installments: AdminIn
  * becomes a small text link at the bottom of the card on phones (CSS grid areas on `.pcard`).
  * `title` defaults to "Payments" (event page, whose header above already names the event).
  */
-export function DealPaymentsCard({ eventId, installments, summary, today, title }: {
+export function DealPaymentsCard({ eventId, installments, summary, today, title, billTo = null }: {
   eventId: string; installments: AdminInstallment[]; summary: Summary | null | undefined; today: string; title?: ReactNode
+  billTo?: string | null
 }) {
   const overdue = installments.filter((i) => installmentDisplayStatus(i, today) === "overdue").length
   return (
@@ -236,7 +277,7 @@ export function DealPaymentsCard({ eventId, installments, summary, today, title 
       <SummaryLine items={summaryItems(summary ?? { total_contracted_cents: 0, total_paid_cents: 0, balance_cents: 0 }, overdue)} />
       {installments.length ? (
         <PaymentGrid testId={eventId}>
-          <InstallmentRows installments={installments} today={today} />
+          <InstallmentRows installments={installments} today={today} billTo={billTo} />
         </PaymentGrid>
       ) : <p className="note">No installments yet. Add the deposit and the rest of the schedule.</p>}
     </section>

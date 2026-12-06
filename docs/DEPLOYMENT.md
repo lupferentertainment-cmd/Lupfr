@@ -59,6 +59,7 @@ How it works: `main` is the Vercel **Production Branch** (unchanged). Vercel aut
   - `PORTAL_SUPABASE_SERVICE_ROLE_KEY`: server only, never imported into client components
 
   `PORTAL_SUPABASE_DB_URL` (the Postgres Session pooler URI) is **local-only**, used by `bun scripts/portal-db.mjs`. Never add it to Vercel.
+- **Client portal Stripe (admin Send invoice / Void):** `STRIPE_SECRET_KEY` – server only (`lib/portal/stripe.ts`), stored as a Vercel **Secret**, never `NEXT_PUBLIC_`. Use a **test** key (`sk_test_…`) in `.env.local` and Preview. A live key is refused unless `VERCEL_ENV=production` (Production and Preview share the portal database, and every stored Stripe id carries `livemode`). Unset → Send invoice shows "Stripe isn't configured"; everything else works. The Stripe account needs **card** and **ACH Direct Debit (us_bank_account)** enabled. `STRIPE_WEBHOOK_SECRET` arrives with the Phase 3 webhook.
 
 **Operator entry.** Primary URL: **`https://admin.lupfr.com`** (attach the hostname in Vercel Domains after Preview OK). `proxy.ts` rewrites `admin.lupfr.com` / `admin.localhost` onto `/admin` (same pattern as the blog host). Apex path **`/admin`** also works on Preview and production. Cookie path strategy: **`Path=/admin` on apex hosts**; **`Path=/` on `admin.*` hosts** so the session is sent for rewritten paths like `/login` on the dedicated host.
 

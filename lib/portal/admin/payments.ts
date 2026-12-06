@@ -109,5 +109,18 @@ export function nextUnpaid<T extends Pick<PaymentInstallmentRow, "status" | "due
   return sortInstallments(rows.filter((r) => r.status === "scheduled" || r.status === "invoiced"))[0] ?? null
 }
 
+/** New invoice for an installment whose due date has already passed: due this many days after sending. */
+export const OVERDUE_INVOICE_DAYS = 7
+
+/**
+ * Stripe `days_until_due` for Send invoice (owner, 2026-12-05): days from today (Pacific) to the installment's due
+ * date; a due date already in the past → 7 days (the stored due date is unchanged); due today → 1 day (minimum).
+ */
+export function invoiceDaysUntilDue(dueDate: string, today: string): number {
+  const days = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+  if (!Number.isFinite(days)) throw new Error("invalid date")
+  return days < 0 ? OVERDUE_INVOICE_DAYS : Math.max(1, days)
+}
+
 /** Sum of amounts (cents) — e.g. a group subtotal. */
 export const sumCents = (rows: Pick<PaymentInstallmentRow, "amount_cents">[]) => rows.reduce((s, r) => s + Number(r.amount_cents), 0)

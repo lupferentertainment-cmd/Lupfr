@@ -6,16 +6,21 @@ import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { PlanHead } from "@/components/portal/tracker"
 import { createEventAction, deleteEventAction, setRequestStatusAction, updateEventAction } from "../../../actions"
+import { ContractUpload } from "@/components/portal/admin/contract-upload"
 import { DealPaymentsCard } from "@/components/portal/admin/installments"
 import {
-  loadAdminEvents, loadAdminInstallments, loadAdminPaymentSummaries, loadAdminServiceRequests, loadAdminServices,
+  loadAdminEvents, loadAdminInstallments, loadAdminPaymentSummaries, loadAdminServiceRequests, loadAdminServices, loadBillingEmails,
+  signedContractUrl,
 } from "@/lib/portal/admin/data"
+import { getPortalPublicConfig } from "@/lib/portal/env"
+import type { ContractStatus } from "@/lib/portal/types"
 import { STAGE_LABEL, byDate, clientPhasePreview } from "@/lib/portal/admin/view-model"
 import { formatDate, money, requestLabel, todayInPortalTz } from "@/lib/portal/view-model"
 
 export const metadata: Metadata = { title: "Client events" }
 
-const REQUEST_OPTIONS: [string, string][] = [["requested", "Requested"], ["quoted", "Quoted"], ["confirmed", "Confirmed"], ["removed", "Removed"]]
+const CONTRACT_LABEL: Record<ContractStatus, string> = { draft: "Not signed yet", sent: "Sent, not signed", signed: "Signed" }
+const REQUEST_OPTIONS:[string, string][] = [["requested", "Requested"], ["quoted", "Quoted"], ["confirmed", "Confirmed"], ["removed", "Removed"]]
 
 export default async function AdminClientEventsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ event?: string }> }) {
   const { id } = await params
@@ -31,9 +36,11 @@ export default async function AdminClientEventsPage({ params, searchParams }: { 
   )
   if (!event) return <section className="card"><EmptyBox title="No events yet.">Create one to get planning.</EmptyBox><div style={{ textAlign: "center" }}>{newEvent}</div></section>
 
-  const [services, requests, installments, summaries] = await Promise.all([
-    loadAdminServices(), loadAdminServiceRequests(event.id), loadAdminInstallments(id), loadAdminPaymentSummaries(),
+  const [services, requests, installments, summaries, billing, contractUrl] = await Promise.all([
+    loadAdminServices(), loadAdminServiceRequests(event.id), loadAdminInstallments(id), loadAdminPaymentSummaries(), loadBillingEmails(),
+    signedContractUrl(event.signed_contract_path),
   ])
+  const portalConfig = getPortalPublicConfig()
   const p = event.private
   const time = event.start_time ? `${event.start_time}${event.end_time ? ` – ${event.end_time}` : ""}` : event.time_note
 
@@ -75,7 +82,25 @@ export default async function AdminClientEventsPage({ params, searchParams }: { 
         {event.brief ? <p style={{ color: "var(--mute)", marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>{event.brief}</p> : null}
       </section>
 
-      <DealPaymentsCard eventId={event.id} installments={installments.filter((i) => i.event_id === event.id)} summary={summaries.get(event.id)} today={today} />
+      <section className="card" data-admin-contract={event.contract_status}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+          <h3 style={{ margin: 0 }}>Contract</h3>
+          <span className={`pg-st ${event.contract_status === "signed" ? "ok" : "dim"}`}>
+            {event.contract_status === "signed" ? `Signed${event.signed_at ? ` ${formatDate(todayInPortalTz(new Date(event.signed_at)))}` : ""}` : CONTRACT_LABEL[event.contract_status]}
+          </span>
+          <span style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+            {contractUrl ? <a className="btn sm" href={contractUrl} target="_blank" rel="noopener noreferrer" data-admin-contract-link>Signed PDF ↗</a> : null}
+            {portalConfig ? (
+              <ContractUpload eventId={event.id} config={portalConfig} label={event.signed_contract_path ? "Replace PDF" : "Upload signed PDF"} />
+            ) : null}
+          </span>
+        </div>
+      </section>
+
+      <DealPaymentsCard
+        eventId={event.id} installments={installments.filter((i) => i.event_id === event.id)} summary={summaries.get(event.id)} today={today}
+        billTo={billing.get(id) ?? null}
+      />
 
       <section className="card">
         <PlanHead steps={event.steps} eyebrow="Planning" title="Where we're at." />

@@ -3,8 +3,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import {
-  STATUS_LABEL, centsToInput, dealBadge, formatCents, installmentDisplayStatus, installmentGroups, isLocked, nextUnpaid, paidAtFromDate,
-  parseAmountCents, parseManualMethod, shortDate, sortInstallments, sumCents,
+  OVERDUE_INVOICE_DAYS, STATUS_LABEL, centsToInput, dealBadge, formatCents, installmentDisplayStatus, installmentGroups, invoiceDaysUntilDue,
+  isLocked, nextUnpaid, paidAtFromDate, parseAmountCents, parseManualMethod, shortDate, sortInstallments, sumCents,
 } from "@/lib/portal/admin/payments"
 import { todayInPortalTz } from "@/lib/portal/view-model"
 import { INSTALLMENT_STATUSES, type PaymentInstallmentRow } from "@/lib/portal/types"
@@ -80,6 +80,14 @@ describe("admin payments: status, locks, badges", () => {
     expect(shortDate(null, today)).toBe("TBD")
     expect(shortDate("garbage", today)).toBe("TBD")
   })
+  it("invoice due days: days until the due date, minimum 1; already past → 7 (owner rule)", () => {
+    expect(invoiceDaysUntilDue("2026-12-20", today)).toBe(15)
+    expect(invoiceDaysUntilDue("2026-12-06", today)).toBe(1)
+    expect(invoiceDaysUntilDue(today, today)).toBe(1)
+    expect(invoiceDaysUntilDue("2026-11-28", today)).toBe(OVERDUE_INVOICE_DAYS)
+    expect(OVERDUE_INVOICE_DAYS).toBe(7)
+    expect(invoiceDaysUntilDue("2027-03-14", "2027-03-13")).toBe(1) // across the DST change
+  })
   it("only the next unpaid installment (earliest due, undated last) gets the action", () => {
     const rows = [inst({ id: "paid", status: "paid", due_date: "2026-01-01" }), inst({ id: "tbd" }), inst({ id: "feb", due_date: "2027-02-01" }), inst({ id: "jan", due_date: "2027-01-15", status: "invoiced", stripe_invoice_id: "in_1" })]
     expect(nextUnpaid(rows)?.id).toBe("jan")
@@ -100,13 +108,48 @@ describe("admin payment actions (static guards)", () => {
   const fn = (name: string) => {
     const start = actions.indexOf(`export async function ${name}(`)
     expect(start, name).toBeGreaterThan(-1)
-    const next = actions.indexOf("\nexport async function ", start + 1)
-    return actions.slice(start, next === -1 ? undefined : next)
+    const end = actions.indexOf("\n}\n", start) // end of this top-level function
+    expect(end, name).toBeGreaterThan(start)
+    return actions.slice(start, end + 2)
   }
-  it("every installment action checks the admin session first", () => {
-    for (const name of ["addInstallmentAction", "updateInstallmentAction", "deleteInstallmentAction", "markInstallmentPaidAction"]) {
+  it("every installment, invoice and contract action checks the admin session first", () => {
+    for (const name of [
+      "addInstallmentAction", "updateInstallmentAction", "deleteInstallmentAction", "markInstallmentPaidAction", "sendInvoiceAction",
+      "voidInvoiceAction", "confirmContractUploadAction",
+    ]) {
       expect(fn(name), name).toMatch(/return run\(async \(\) => \{\s+const \{ actor, db \} = await admin\(\)/)
     }
+    expect(fn("createContractUploadAction")).toMatch(/return run\(async \(\) => \{\s+const \{ db \} = await admin\(\)/)
+  })
+  it("Send invoice: send_invoice, card + ACH, metadata, claims the row before emailing, 7-day rule", () => {
+    const body = fn("sendInvoiceAction")
+    for (const s of [
+      'collection_method: "send_invoice"', 'payment_method_types: ["card", "us_bank_account"]', "metadata = { event_id: event.id, installment_id: id }",
+      "invoiceDaysUntilDue(dueDate, todayInPortalTz())", 'pending_invoice_items_behavior: "exclude"', "auto_advance: false",
+      "invoice: draft.id", "livemode: invoice.livemode", '"invoice.sent"',
+    ]) expect(body, s).toContain(s)
+    // The guarded DB claim happens after finalize and before the email; a lost race voids before sending.
+    const finalize = body.indexOf("finalizeInvoice(")
+    const claim = body.indexOf("editable(db.from(\"payment_installments\").update(patch), id)")
+    const send = body.indexOf("sendInvoice(invoice.id)")
+    expect(finalize).toBeGreaterThan(-1)
+    expect(claim).toBeGreaterThan(finalize)
+    expect(send).toBeGreaterThan(claim)
+    expect(body.slice(claim, send)).toContain("voidInvoice(invoice.id)")
+    expect(body).toContain("invoices.del(draft.id)")
+  })
+  it("Void only touches invoiced rows and refuses paid Stripe invoices", () => {
+    const body = fn("voidInvoiceAction")
+    expect(body).toContain('.eq("status", "invoiced").eq("stripe_invoice_id", invoiceId)')
+    expect(body).toContain('current.status === "paid"')
+    expect(body).toContain('"invoice.voided"')
+  })
+  it("contract upload stays inside client-docs/{client_id}/agreement/ and must be a PDF", () => {
+    expect(fn("createContractUploadAction")).toContain("`${event.client_id}/agreement/${event.id}-signed-${Date.now()}.pdf`")
+    const confirm = fn("confirmContractUploadAction")
+    expect(confirm).toContain('if (!path.startsWith(`${folder}/`) || !new RegExp(`^${event.id}-signed-\\\\d{10,16}\\\\.pdf$`).test(name))')
+    expect(confirm).toContain('object.metadata?.mimetype !== "application/pdf"')
+    expect(confirm).toContain('contract_status: "signed"')
   })
   it("edit / delete / mark paid are guarded in the database and reject locked rows", () => {
     expect(actions).toMatch(/q\.eq\("id", id\)\.eq\("status", EDITABLE_STATUS\)\.is\("stripe_invoice_id", null\)/)
@@ -121,6 +164,20 @@ describe("admin payment actions (static guards)", () => {
     expect(body).not.toMatch(/stripe/i)
     expect(body).toContain('"payment.received", `Payment received: ${before.label}`')
     expect(body).toContain("parseManualMethod")
+  })
+  it("Stripe stays server-side: no client file imports it, no NEXT_PUBLIC_ Stripe key, live keys only in Production", () => {
+    const files = (dir: string): string[] => fs.readdirSync(path.join(rootDir, dir), { withFileTypes: true }).flatMap((d) =>
+      d.isDirectory() ? files(`${dir}/${d.name}`) : /\.(ts|tsx)$/.test(d.name) ? [`${dir}/${d.name}`] : [])
+    const all = [...files("app"), ...files("components"), ...files("lib")]
+    for (const f of all) {
+      const src = read(f)
+      if (/^["']use client["']/.test(src)) expect(src, f).not.toMatch(/from ["'](stripe|@\/lib\/portal\/stripe)["']/)
+      expect(src, f).not.toMatch(/NEXT_PUBLIC_STRIPE_SECRET|NEXT_PUBLIC_STRIPE_WEBHOOK/)
+    }
+    for (const f of all.filter((f) => f.startsWith("app/client/"))) expect(read(f), f).not.toContain("lib/portal/stripe")
+    const stripe = read("lib/portal/stripe.ts")
+    expect(stripe).toContain('process.env.VERCEL_ENV === "production" ? "live" : null')
+    expect(stripe).toContain('if (typeof window !== "undefined") throw new Error("portal Stripe client is server-only")')
   })
   it("the legacy per-client payments table is no longer written by the admin", () => {
     expect(actions).not.toMatch(/from\("payments"\)/)

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { headers } from "next/headers"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import type Stripe from "stripe"
 import { requireAdminSession } from "@/lib/admin-auth"
 import { writeAudit } from "@/lib/portal/admin/audit"
 import { addClientMember, InviteError, portalInviteOrigin } from "@/lib/portal/admin/invite"
@@ -10,8 +11,11 @@ import {
   nextStepStatus, optionalDate, optionalHttpsUrl, optionalMoney, optionalText, parseBool, parseBrand, parseDocCategory, parseDocStatus,
   parseEmail, parseRequestStatus, parseStage, parseStepIndex, parseTodoOwner, parseUuid, requiredText,
 } from "@/lib/portal/admin/input"
-import { EDITABLE_STATUS, formatCents, paidAtFromDate, parseAmountCents, parseManualMethod } from "@/lib/portal/admin/payments"
+import {
+  EDITABLE_STATUS, formatCents, invoiceDaysUntilDue, paidAtFromDate, parseAmountCents, parseManualMethod,
+} from "@/lib/portal/admin/payments"
 import { parseMessage } from "@/lib/portal/actions-input"
+import { getPortalStripe, isStripeMissing, stripeErrorMessage, stripeMode } from "@/lib/portal/stripe"
 import { getPortalAdminClient } from "@/lib/portal/supabase/admin"
 import type { ActivityType } from "@/lib/portal/types"
 import { todayInPortalTz } from "@/lib/portal/view-model"
@@ -24,7 +28,10 @@ import { enforceRateLimit } from "@/lib/rate-limit"
  * Each write adds an audit_log row and revalidates /admin.
  */
 
-export type AdminResult = { ok: true; message?: string; redirectTo?: string } | { ok: false; error: string }
+/** `upload`: a one-time signed upload target (contract PDF) the browser PUTs the file to. */
+export type AdminResult =
+  | { ok: true; message?: string; redirectTo?: string; upload?: { path: string; token: string } }
+  | { ok: false; error: string }
 
 class Reject extends Error {}
 
@@ -301,7 +308,7 @@ export async function deleteTodoAction(fd: FormData): Promise<AdminResult> {
 // Payment schedule (payment_installments, migration 0005). Invoiced/paid rows are locked: every
 // edit/delete/mark-paid is guarded IN THE DATABASE (status = 'scheduled' AND no Stripe invoice),
 // so a stale admin page can't change a row that was invoiced or paid in the meantime.
-// Stripe "Send invoice" and "Void" come in Phase 2 checkpoint B.
+// Stripe Send invoice / Void are below markInstallmentPaidAction.
 // ---------------------------------------------------------------------------
 
 const LOCKED = "This installment is invoiced or paid, so it's locked."
@@ -384,6 +391,210 @@ export async function markInstallmentPaidAction(fd: FormData): Promise<AdminResu
     await writeAudit(db, { actor, action: "update", table: "payment_installments", rowId: id, before: { status: before.status }, after: patch })
     await logActivity(db, String(before.event_id), "payment.received", `Payment received: ${before.label}`)
     return { ok: true, message: `${before.label} marked paid.` }
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Stripe invoices (test mode until promotion). Order matters for Send invoice:
+//   customer → draft invoice (send_invoice) → invoice item on THAT draft → finalize (no email yet)
+//   → guarded DB update (claims the row) → send (the email). A lost race voids the finalized invoice
+//   before any email goes out; a failure before finalize deletes the draft.
+// Paid status arrives via the Phase 3 webhook; until then invoiced rows stay "Invoiced".
+// ---------------------------------------------------------------------------
+
+type ClientForBilling = { id: string; name: string; stripe_customer_id: string | null }
+
+function stripeClient() {
+  return need(getPortalStripe(), "Stripe isn't configured on this server (STRIPE_SECRET_KEY).")
+}
+
+/** Stripe errors become admin-visible messages; anything else is rethrown (generic error, logged). */
+function rethrowStripe(err: unknown): never {
+  const message = stripeErrorMessage(err)
+  if (message) throw new Reject(`Stripe: ${message}`)
+  throw err
+}
+
+/** The client's Stripe customer (created on first invoice), with the bill-to email kept current. */
+async function ensureStripeCustomer(db: SupabaseClient, client: ClientForBilling, email: string): Promise<string> {
+  const stripe = stripeClient()
+  if (client.stripe_customer_id) {
+    try {
+      const existing = await stripe.customers.retrieve(client.stripe_customer_id)
+      if (!existing.deleted) {
+        if (existing.email !== email) await stripe.customers.update(existing.id, { email })
+        return existing.id
+      }
+    } catch (err) {
+      if (!isStripeMissing(err)) rethrowStripe(err)
+      // Deleted in Stripe or created with the other mode's key: make a fresh customer below.
+    }
+  }
+  const created = await stripe.customers.create({ name: client.name, email, metadata: { client_id: client.id } }).catch(rethrowStripe)
+  const { error } = await db.from("clients").update({ stripe_customer_id: created.id }).eq("id", client.id)
+  dbError(error, "save stripe customer")
+  return created.id
+}
+
+export async function sendInvoiceAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const id = need(parseUuid(fd.get("id")), "Unknown installment.")
+    const email = need(parseEmail(fd.get("email")), "Enter the client's billing email.")
+    const dueDate = need(valid(optionalDate(fd.get("due_date")), "Enter a valid due date."), "Pick a due date before sending the invoice.")
+    if (enforceRateLimit({ key: `portal-invoice:${actor}`, limit: 30, windowMs: 60 * 60_000 })) {
+      throw new Reject("Too many invoices in the last hour. Try again later.")
+    }
+    const stripe = stripeClient()
+    const inst = await readRow(db, "payment_installments", id)
+    if (inst.status !== EDITABLE_STATUS || inst.stripe_invoice_id) throw new Reject("This installment is already invoiced or paid.")
+    const { data: eventRow, error: eventError } = await db
+      .from("events").select("id, name, client_id, clients!inner(id, name, stripe_customer_id)").eq("id", String(inst.event_id)).maybeSingle()
+    dbError(eventError, "read event")
+    const event = need(eventRow, "That event no longer exists.")
+    const client = event.clients as unknown as ClientForBilling
+
+    // A missing (or changed) due date is saved on the schedule first — still only while the row is editable.
+    if (inst.due_date !== dueDate) {
+      const { data, error } = await editable(db.from("payment_installments").update({ due_date: dueDate }), id).select()
+      dbError(error, "save due date")
+      if (!data?.length) throw new Reject(LOCKED)
+      await writeAudit(db, { actor, action: "update", table: "payment_installments", rowId: id, before: { due_date: inst.due_date }, after: { due_date: dueDate } })
+    }
+
+    const customer = await ensureStripeCustomer(db, client, email)
+    const label = String(inst.label)
+    const metadata = { event_id: event.id, installment_id: id }
+    const draft = await stripe.invoices.create({
+      customer,
+      collection_method: "send_invoice",
+      days_until_due: invoiceDaysUntilDue(dueDate, todayInPortalTz()),
+      auto_advance: false,
+      currency: "usd",
+      pending_invoice_items_behavior: "exclude",
+      payment_settings: { payment_method_types: ["card", "us_bank_account"] },
+      description: `${event.name} — ${label}`.slice(0, 500),
+      metadata,
+    }).catch(rethrowStripe)
+
+    let invoice: Stripe.Invoice
+    try {
+      await stripe.invoiceItems.create({
+        customer, invoice: draft.id, amount: Number(inst.amount_cents), currency: "usd", description: label, metadata,
+      })
+      invoice = await stripe.invoices.finalizeInvoice(draft.id, { auto_advance: false })
+    } catch (err) {
+      await stripe.invoices.del(draft.id).catch((e) => console.error("[portal admin] draft invoice cleanup failed", stripeErrorMessage(e) ?? e))
+      rethrowStripe(err)
+    }
+
+    const patch = {
+      status: "invoiced", method: "stripe", stripe_invoice_id: invoice.id, livemode: invoice.livemode,
+      hosted_invoice_url: invoice.hosted_invoice_url ?? null, invoice_pdf_url: invoice.invoice_pdf ?? null,
+    }
+    const { data: claimed, error: claimError } = await editable(db.from("payment_installments").update(patch), id).select()
+    if (claimError || !claimed?.length) {
+      // Someone else invoiced/paid/changed it meanwhile: void ours before any email goes out.
+      await stripe.invoices.voidInvoice(invoice.id).catch((e) => console.error("[portal admin] void after lost race failed", stripeErrorMessage(e) ?? e))
+      dbError(claimError, "save invoice")
+      throw new Reject(LOCKED)
+    }
+    await writeAudit(db, { actor, action: "update", table: "payment_installments", rowId: id, before: { status: inst.status }, after: patch })
+
+    let message = `Invoice sent to ${email}${stripeMode() === "test" ? " (Stripe test mode: no real email or charge)" : ""}.`
+    try {
+      await stripe.invoices.sendInvoice(invoice.id)
+      await logActivity(db, event.id, "invoice.sent", `Invoice sent: ${label}`)
+    } catch (err) {
+      console.error("[portal admin] invoice email failed", stripeErrorMessage(err) ?? err)
+      message = "Invoice created, but Stripe couldn't email it. Open Invoice ↗ and send it from Stripe."
+    }
+    return { ok: true, message }
+  })
+}
+
+export async function voidInvoiceAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const id = need(parseUuid(fd.get("id")), "Unknown installment.")
+    const inst = await readRow(db, "payment_installments", id)
+    const invoiceId = inst.stripe_invoice_id ? String(inst.stripe_invoice_id) : null
+    if (inst.status !== "invoiced" || !invoiceId) throw new Reject("Only invoiced installments can be voided.")
+    const mode = stripeMode()
+    if (mode && (mode === "live") !== Boolean(inst.livemode)) {
+      throw new Reject(`This invoice was created in Stripe ${inst.livemode ? "live" : "test"} mode; this server uses ${mode} mode.`)
+    }
+    const stripe = stripeClient()
+    try {
+      const current = await stripe.invoices.retrieve(invoiceId)
+      if (current.status === "paid") throw new Reject("Stripe shows this invoice as paid, so it can't be voided. Refund it in Stripe instead.")
+      if (current.status !== "void") await stripe.invoices.voidInvoice(invoiceId)
+    } catch (err) {
+      if (err instanceof Reject) throw err
+      rethrowStripe(err)
+    }
+    const { data, error } = await db.from("payment_installments").update({ status: "void" })
+      .eq("id", id).eq("status", "invoiced").eq("stripe_invoice_id", invoiceId).select()
+    dbError(error, "void installment")
+    if (!data?.length) throw new Reject("This installment changed in the meantime. Reload and check it.")
+    await writeAudit(db, { actor, action: "update", table: "payment_installments", rowId: id, before: { status: "invoiced" }, after: { status: "void" } })
+    await logActivity(db, String(inst.event_id), "invoice.voided", `Invoice voided: ${inst.label}`)
+    return { ok: true, message: `Invoice for ${inst.label} voided.` }
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Signed contract upload (PDF) → client-docs/{client_id}/agreement/{event_id}-signed-{ts}.pdf.
+// Step 1 hands the browser a one-time signed upload URL; step 2 checks the stored object and marks the
+// event's contract signed. The bucket is private; nothing here is client-readable yet (Phase 4).
+// ---------------------------------------------------------------------------
+
+const CONTRACT_BUCKET = "client-docs"
+
+async function readEventForContract(db: SupabaseClient, eventId: string) {
+  const { data, error } = await db.from("events").select("id, name, client_id, contract_status, signed_contract_path").eq("id", eventId).maybeSingle()
+  dbError(error, "read event")
+  return need(data, "That event no longer exists.")
+}
+
+export async function createContractUploadAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { db } = await admin()
+    const event = await readEventForContract(db, need(parseUuid(fd.get("event_id")), "Unknown event."))
+    const path = `${event.client_id}/agreement/${event.id}-signed-${Date.now()}.pdf`
+    const { data, error } = await db.storage.from(CONTRACT_BUCKET).createSignedUploadUrl(path)
+    dbError(error, "create upload url")
+    const ticket = need(data, "Couldn't start the upload. Try again.")
+    return { ok: true, upload: { path: ticket.path, token: ticket.token } }
+  })
+}
+
+export async function confirmContractUploadAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const event = await readEventForContract(db, need(parseUuid(fd.get("event_id")), "Unknown event."))
+    const path = String(fd.get("path") ?? "")
+    const folder = `${event.client_id}/agreement`
+    const name = path.slice(folder.length + 1)
+    if (!path.startsWith(`${folder}/`) || !new RegExp(`^${event.id}-signed-\\d{10,16}\\.pdf$`).test(name)) {
+      throw new Reject("That upload doesn't belong to this event.")
+    }
+    const { data: listed, error: listError } = await db.storage.from(CONTRACT_BUCKET).list(folder, { search: name, limit: 10 })
+    dbError(listError, "check upload")
+    const object = need(listed?.find((o) => o.name === name), "The upload didn't finish. Try again.")
+    if (object.metadata?.mimetype !== "application/pdf") {
+      await db.storage.from(CONTRACT_BUCKET).remove([path])
+      throw new Reject("The signed contract must be a PDF.")
+    }
+    const patch = { contract_status: "signed", signed_at: new Date().toISOString(), signed_contract_path: path }
+    const { error } = await db.from("events").update(patch).eq("id", event.id)
+    dbError(error, "mark contract signed")
+    await writeAudit(db, {
+      actor, action: "update", table: "events", rowId: event.id,
+      before: { contract_status: event.contract_status, signed_contract_path: event.signed_contract_path }, after: patch,
+    })
+    if (event.contract_status !== "signed") await logActivity(db, event.id, "contract.signed", "Contract signed")
+    return { ok: true, message: "Signed contract saved." }
   })
 }
 
