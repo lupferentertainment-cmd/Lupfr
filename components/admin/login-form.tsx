@@ -86,7 +86,7 @@ export function AdminLoginForm({ totpRequired = false }: { totpRequired?: boolea
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-sm bg-amber-500/90 px-4 py-2.5 font-condensed text-sm font-bold uppercase tracking-wider text-zinc-950 disabled:opacity-60"
+        className="w-full rounded-sm bg-[#F3EFE6] px-4 py-2.5 font-condensed text-sm font-bold uppercase tracking-wider text-zinc-950 shadow-none transition-colors hover:bg-[#FDF6E8] disabled:opacity-60"
       >
         {pending ? "Signing in…" : "Sign in"}
       </button>

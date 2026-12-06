@@ -125,8 +125,13 @@ Stripe payment status only** — no vendor costs, margins, venue agreements, ban
   - "⋯" sheet (owner, 2026-12-05), in this order: details (incl. "Originally due …"), invoice links, **Edit**
     ("Save changes"), **Mark paid** (method, date, amount; "Mark paid"), **Void** and **Delete**, each needing a
     confirm tick. Void on a never-invoiced row is local (kept as Void, out of the balance); on an invoiced row it
-    voids in Stripe too, and that is the only action there. Paid rows are read-only. Primary buttons in the sheet are
-    flat bone (no gradient or glow); every admin sheet has an opaque backdrop.
+    voids in Stripe too, and that is the only action there. Paid rows are read-only. Every admin sheet has an opaque
+    backdrop.
+  - **All portal primary buttons are flat bone** (`#F3EFE6` on dark ink, cream hover; no gradient, no glow), owner
+    2026-12-05: `.btn.pri` / `.btn.au` (Send invoice, + Add installment, + New deal, sheet Save/Mark paid, client
+    Mark done) and the sign-in buttons (`portalPrimaryButtonClass` on /client/login + confirm; /admin/login).
+    Brass stays only on non-button accents (progress bars, done steps, toasts, toggles). On iPhone,
+    "+ Add installment" remains a text link.
   - Paid rows sort by their paid day when they have no due date; ties break by creation time, then id.
   - iPhone: name on its own line, amount / due / status below; "+ Add installment" is a text link at the card bottom.
 - **Admin Send invoice rules (owner, 2026-12-05):** an installment needs a due date before it can be invoiced (the

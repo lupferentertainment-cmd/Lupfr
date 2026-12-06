@@ -282,7 +282,7 @@ export function DealPaymentsCard({ eventId, installments, summary, today, title,
         <h3>{title ?? "Payments"}</h3>
         <DealBadgePill badge={dealBadge(summary)} />
       </div>
-      <SheetForm label="+ Add installment" title="Add installment" action={addInstallmentAction} testId="add-installment" buttonClass="btn sm pc-add">
+      <SheetForm label="+ Add installment" title="Add installment" action={addInstallmentAction} testId="add-installment" buttonClass="btn sm pri pc-add">
         <input type="hidden" name="event_id" value={eventId} />
         <InstallmentFields />
       </SheetForm>

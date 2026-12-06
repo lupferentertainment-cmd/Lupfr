@@ -3,7 +3,7 @@
 import { useActionState } from "react"
 import { requestMagicLinkAction } from "@/app/client/login/actions"
 import type { PortalLoginState } from "@/lib/portal/login"
-import { portalButtonClass } from "@/components/portal/portal-brand"
+import { portalPrimaryButtonClass } from "@/components/portal/portal-brand"
 
 const initial: PortalLoginState = { status: "idle" }
 
@@ -51,7 +51,7 @@ export function PortalLoginForm() {
           {state.message}
         </p>
       ) : null}
-      <button type="submit" className={`${portalButtonClass} mt-2 w-full`} disabled={pending}>
+      <button type="submit" className={`${portalPrimaryButtonClass} mt-2 w-full`} disabled={pending}>
         {pending ? "Sending…" : "Email me a sign-in link"}
       </button>
     </form>

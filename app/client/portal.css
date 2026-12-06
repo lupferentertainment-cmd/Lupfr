@@ -55,8 +55,9 @@
 .pt .head p{margin:10px 0 0;color:var(--mute)}
 .pt .btn{min-height:44px;padding:0 20px;border-radius:8px;border:1px solid rgba(232,202,160,.55);background:rgba(0,0,0,.45);color:var(--champ);cursor:pointer;font:400 12px var(--font-mono);letter-spacing:1.9px;text-transform:uppercase;white-space:nowrap}
 .pt .btn:hover{border-color:var(--champ);background:rgba(232,202,160,.08)}
-.pt .btn.pri,.pt .btn.au{background:var(--brass);color:var(--dark);border:0;font-weight:700;box-shadow:0 6px 18px -8px rgba(201,168,105,.6),inset 0 1px 0 rgba(255,255,255,.35)}
-.pt .btn.pri:hover,.pt .btn.au:hover{filter:brightness(1.08)}
+/* Portal primaries: flat bone, no gradient or glow (owner, 2026-12-05). */
+.pt .btn.pri,.pt .btn.au{background:var(--ink);color:var(--dark);border:0;font-weight:700;box-shadow:none}
+.pt .btn.pri:hover,.pt .btn.au:hover{background:var(--cream)}
 .pt .btn.sm{min-height:36px;padding:0 14px;font-size:13px}
 .pt :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .pt .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px}
@@ -236,11 +237,7 @@
 .pt .psline b.gold{color:var(--champ)}
 .pt .psline b.bad{color:#F08A92}
 .pt .psline .sep{color:var(--dim)}
-.pt .menu-dialog .menu-body{display:flex;flex-direction:column;gap:14px}
-/* ⋯ sheet primaries (Save changes, Mark paid): flat bone, no gradient or glow (owner, 2026-12-05). */
-.pt .menu-dialog .btn.pri{background:var(--ink);color:var(--dark);box-shadow:none;border:0;filter:none}
-.pt .menu-dialog .btn.pri:hover{background:var(--cream);filter:none}
-.pt label.confirm-row{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:14px;line-height:1.4;color:var(--ink)}
+.pt .menu-dialog .menu-body{display:flex;flex-direction:column;gap:14px}.pt label.confirm-row{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:14px;line-height:1.4;color:var(--ink)}
 .pt label.confirm-row input{width:20px;height:20px;min-height:0;flex:none;margin:1px 0 0;padding:0;accent-color:var(--gold)}
 .pt .menu-dialog .mh{font:400 11px var(--font-mono);letter-spacing:1.6px;text-transform:uppercase;color:var(--gold);margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
 .pt .deal .dpay{display:flex;margin-top:4px}
@@ -260,6 +257,7 @@
   /* "+ Add installment" becomes a small text link at the bottom of the card. */
   .pt .pcard > .pc-add{grid-column:1 / -1;grid-row:auto;order:10;justify-self:start;min-height:40px;padding:0;margin-top:6px;border:0;background:none;
     font:400 12px var(--font-mono);letter-spacing:1.2px;color:var(--champ);text-decoration:underline;text-underline-offset:4px}
+  .pt .pcard > .pc-add:hover{background:none}
 }
 .pt .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:12px;overflow:hidden}
 .pt .bar i{display:block;height:100%;background:var(--brass);border-radius:4px}

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { portalButtonClass } from "@/components/portal/portal-brand"
+import { portalPrimaryButtonClass } from "@/components/portal/portal-brand"
 
 /**
  * Submit button for the magic-link confirm form. Disables itself after the first press so a
@@ -12,7 +12,7 @@ export function PortalContinueButton() {
   return (
     <button
       type="submit"
-      className={`${portalButtonClass} w-full`}
+      className={`${portalPrimaryButtonClass} w-full`}
       disabled={pending}
       aria-busy={pending || undefined}
       onClick={(e) => {
