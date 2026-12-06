@@ -266,7 +266,7 @@ Not public HTTP APIs: Next.js server actions in `app/admin/(authed)/(portal)/act
 | Events | `createEventAction` (+ `event_private`), `updateEventAction`, `deleteEventAction` (`confirm` must be `DELETE`), `cycleStepAction`, `setRequestStatusAction` |
 | To-dos | `addTodoAction` (owner, optional `client_label`), `toggleTodoAdminAction`, `deleteTodoAction` |
 | Payments (installments) | `addInstallmentAction`, `updateInstallmentAction`, `deleteInstallmentAction`, `markInstallmentPaidAction` (check / Zelle / other; scheduled rows only, guarded in the DB) |
-| Stripe | `sendInvoiceAction` (bill-to email + required due date; 30/hour), `voidInvoiceAction` (invoiced rows; refused if paid in Stripe) |
+| Stripe | `sendInvoiceAction` (bill-to email + required due date; 30/hour), `voidInvoiceAction` (invoiced rows: Stripe + local, refused if paid in Stripe; never-invoiced scheduled rows: local only, same DB guard as edit/delete) |
 | Contract | `createContractUploadAction` (one-time signed upload target), `confirmContractUploadAction` (PDF in `client-docs/{client_id}/agreement/` → contract signed) |
 | Messages | `postAdminMessageAction` (`author_role='lupfr'`, null `author_id`) |
 | Documents | `addDocumentLinkAction` (https only; category agreement/shared/internal), `setDocumentStatusAction` (agreements), `deleteDocumentAction` |

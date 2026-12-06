@@ -1,6 +1,6 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
-import { ActionButton, ActionForm, MenuDialog, SheetForm } from "@/components/portal/admin/action-form"
+import { ActionForm, MenuDialog, SheetForm } from "@/components/portal/admin/action-form"
 import {
   addInstallmentAction, deleteInstallmentAction, markInstallmentPaidAction, sendInvoiceAction, updateInstallmentAction, voidInvoiceAction,
 } from "@/app/admin/(authed)/(portal)/actions"
@@ -122,7 +122,7 @@ function InstallmentFields({ i }: { i?: AdminInstallment }) {
   )
 }
 
-/** Everything that doesn't fit a 40px row: details, Edit / Mark paid / Delete, invoice links. */
+/** Everything that doesn't fit a 40px row: details, invoice links, Edit / Mark paid / Void / Delete. */
 function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
   const locked = isLocked(i)
   const invoiceUrl = safeHttpsUrl(i.hosted_invoice_url)
@@ -147,19 +147,8 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
           {pdfUrl ? <a className="btn sm" href={pdfUrl} target="_blank" rel="noopener noreferrer">PDF ↗</a> : null}
         </div>
       ) : null}
-      {i.status === "invoiced" && i.stripe_invoice_id ? (
-        <>
-          <h3 className="mh">Void invoice</h3>
-          <ActionForm action={voidInvoiceAction} submitLabel="Void invoice" testId={`void-invoice-${i.id}`} resetOnOk={false} closeDialogOnOk>
-            <input type="hidden" name="id" value={i.id} />
-            <label className="confirm-row"><input type="checkbox" name="confirm" required /> Void it in Stripe. The client can no longer pay this invoice.</label>
-            <p className="note" style={{ margin: 0 }}>The installment is kept as Void. Add a new installment to bill again.</p>
-          </ActionForm>
-        </>
-      ) : null}
-      {locked ? (
-        <p className="note" style={{ margin: 0 }}>Invoiced or paid installments are locked.</p>
-      ) : (
+      {!locked ? (
+        // Order (owner, 2026-12-05): Edit → Mark paid → Void → Delete; Void and Delete each need a confirm tick.
         <>
           <h3 className="mh">Edit</h3>
           <ActionForm action={updateInstallmentAction} submitLabel="Save changes" testId={`edit-installment-${i.id}`} resetOnOk={false} closeDialogOnOk>
@@ -176,12 +165,28 @@ function RowMenu({ i, today }: { i: AdminInstallment; today: string }) {
             </div>
             <p className="note" style={{ margin: 0 }}>No Stripe charge. The client sees &ldquo;Payment received: {i.label}&rdquo; on their timeline.</p>
           </ActionForm>
-          <div style={{ display: "flex", justifyContent: "flex-start" }}>
-            <ActionButton action={deleteInstallmentAction} fields={{ id: i.id }} className="btn sm" confirmText={`Delete “${i.label}”?`} testId="installment-delete">
-              Delete installment
-            </ActionButton>
-          </div>
+          <h3 className="mh">Void</h3>
+          <ActionForm action={voidInvoiceAction} submitLabel="Void installment" submitClass="btn" testId={`void-installment-${i.id}`} resetOnOk={false} closeDialogOnOk>
+            <input type="hidden" name="id" value={i.id} />
+            <label className="confirm-row"><input type="checkbox" name="confirm" required /> Void {i.label}. It stays on the schedule as Void and no longer counts toward the balance.</label>
+          </ActionForm>
+          <h3 className="mh">Delete</h3>
+          <ActionForm action={deleteInstallmentAction} submitLabel="Delete installment" submitClass="btn" testId={`delete-installment-${i.id}`} resetOnOk={false} closeDialogOnOk>
+            <input type="hidden" name="id" value={i.id} />
+            <label className="confirm-row"><input type="checkbox" name="confirm" required /> Delete {i.label} permanently.</label>
+          </ActionForm>
         </>
+      ) : i.status === "invoiced" && i.stripe_invoice_id ? (
+        <>
+          <h3 className="mh">Void invoice</h3>
+          <ActionForm action={voidInvoiceAction} submitLabel="Void invoice" submitClass="btn" testId={`void-invoice-${i.id}`} resetOnOk={false} closeDialogOnOk>
+            <input type="hidden" name="id" value={i.id} />
+            <label className="confirm-row"><input type="checkbox" name="confirm" required /> Void it in Stripe. The client can no longer pay this invoice.</label>
+            <p className="note" style={{ margin: 0 }}>The installment is kept as Void. Add a new installment to bill again.</p>
+          </ActionForm>
+        </>
+      ) : (
+        <p className="note" style={{ margin: 0 }}>Paid installments are locked.</p>
       )}
     </MenuDialog>
   )

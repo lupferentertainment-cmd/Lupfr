@@ -6,6 +6,8 @@ All notable project changes are recorded here.
 
 ### Added
 
+- **Admin ⋯ sheet tidy-up (owner, 2026-12-05).** Order: Edit → Mark paid → Void → Delete; Void and Delete need a confirm tick. Void now also works on a never-invoiced installment (local only, kept as Void, admin-only "Installment voided" entry). Sheet primaries are flat bone; dialog backdrops are opaque. Stable row order (undated paid rows by paid day, then created, then id). Data: Phi Psi's legacy paid row backfilled to Zelle, paid 2026-11-24 (audit-logged).
+
 - **Stripe webhook `POST /api/stripe/webhook` (Stripe Phase 3, 2026-12-05).** Verifies the signature over the raw body (`STRIPE_WEBHOOK_SECRET`, new env), records each event id in `stripe_events` (duplicates are no-ops; failures release it and return 500 so Stripe retries), and updates the installment that already carries the invoice: finalized/sent refresh URLs + invoice due date; paid → paid (+ "Payment received"); payment failed → admin-only log; voided / uncollectible → void; full refund → refunded (+ "Payment refunded"), partial → admin-only log. Test/live events never cross. Code: `app/api/stripe/webhook/route.ts`, `lib/portal/stripe-webhook.ts`. Tests: `tests/unit/portal-stripe-webhook.test.ts`, `scripts/verify-portal-webhook.mjs` (Stripe test mode, 18 checks).
 
 - **Invoice due date drives invoiced rows (migration `0006_invoice_due_date.sql`, owner 2026-12-05).** New `payment_installments.invoice_due_date` (Stripe's due date, stored by Send invoice). While invoiced, the admin Due column, overdue status, deal badges, next-due and the client view (`client_installments`, `event_payment_summary`) use it; the scheduled date stays in the ⋯ details as "Originally due …". Additive; applied to the portal project.

@@ -155,7 +155,8 @@
 .pt td.n{text-align:right;font-family:var(--font-mono);white-space:nowrap}
 .pt .scroll{overflow-x:auto}
 .pt dialog{border:1px solid rgba(201,168,105,.25);border-radius:16px;background:#12100D;box-shadow:0 30px 80px rgba(0,0,0,.6);color:var(--ink);padding:28px;width:min(560px,92vw)}
-.pt dialog::backdrop{background:rgba(0,0,0,.6)}
+/* Opaque (owner, 2026-12-05): nothing of the page or header shows through behind a sheet. */
+.pt dialog::backdrop{background:#050403}
 .pt .dfoot{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
 .pt .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--brass);color:var(--dark);padding:12px 20px;border-radius:999px;font-weight:600;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 .pt .toast.on{opacity:1}
@@ -236,6 +237,9 @@
 .pt .psline b.bad{color:#F08A92}
 .pt .psline .sep{color:var(--dim)}
 .pt .menu-dialog .menu-body{display:flex;flex-direction:column;gap:14px}
+/* ⋯ sheet primaries (Save changes, Mark paid): flat bone, no gradient or glow (owner, 2026-12-05). */
+.pt .menu-dialog .btn.pri{background:var(--ink);color:var(--dark);box-shadow:none;border:0;filter:none}
+.pt .menu-dialog .btn.pri:hover{background:var(--cream);filter:none}
 .pt label.confirm-row{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:14px;line-height:1.4;color:var(--ink)}
 .pt label.confirm-row input{width:20px;height:20px;min-height:0;flex:none;margin:1px 0 0;padding:0;accent-color:var(--gold)}
 .pt .menu-dialog .mh{font:400 11px var(--font-mono);letter-spacing:1.6px;text-transform:uppercase;color:var(--gold);margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}

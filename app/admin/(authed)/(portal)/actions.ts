@@ -521,7 +521,16 @@ export async function voidInvoiceAction(fd: FormData): Promise<AdminResult> {
     const id = need(parseUuid(fd.get("id")), "Unknown installment.")
     const inst = await readRow(db, "payment_installments", id)
     const invoiceId = inst.stripe_invoice_id ? String(inst.stripe_invoice_id) : null
-    if (inst.status !== "invoiced" || !invoiceId) throw new Reject("Only invoiced installments can be voided.")
+    if (inst.status === EDITABLE_STATUS && !invoiceId) {
+      // Never invoiced: void locally (kept on the schedule as Void, out of the balance). Same DB guard as edit/delete.
+      const { data, error } = await editable(db.from("payment_installments").update({ status: "void" }), id).select()
+      dbError(error, "void installment")
+      if (!data?.length) throw new Reject(LOCKED)
+      await writeAudit(db, { actor, action: "update", table: "payment_installments", rowId: id, before: { status: inst.status }, after: { status: "void" } })
+      await logActivity(db, String(inst.event_id), "installment.changed", `Installment voided: ${inst.label}`)
+      return { ok: true, message: `${inst.label} voided.` }
+    }
+    if (inst.status !== "invoiced" || !invoiceId) throw new Reject("Paid or voided installments can't be voided.")
     const mode = stripeMode()
     if (mode && (mode === "live") !== Boolean(inst.livemode)) {
       throw new Reject(`This invoice was created in Stripe ${inst.livemode ? "live" : "test"} mode; this server uses ${mode} mode.`)

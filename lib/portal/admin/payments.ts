@@ -86,10 +86,14 @@ export function dealBadge(
 /** Stored timestamp for a manual payment date: 20:00Z (noon/1pm Pacific) so the Pacific calendar date never shifts. */
 export const paidAtFromDate = (date: string) => `${date}T20:00:00Z`
 
-/** Earliest effective due date first; undated last; then creation order. */
-export function sortInstallments<T extends DueFields & { created_at: string }>(rows: T[]): T[] {
+/**
+ * Earliest effective due date first (an undated paid row sorts by its paid day); undated last; then creation
+ * order, then id, so rows with identical timestamps (legacy copies) never swap places between page loads.
+ */
+export function sortInstallments<T extends DueFields & { created_at: string; id?: string; paid_at?: string | null }>(rows: T[]): T[] {
+  const key = (r: T) => effectiveDueDate(r) ?? r.paid_at?.slice(0, 10) ?? "9999"
   return [...rows].sort((a, b) =>
-    (effectiveDueDate(a) ?? "9999").localeCompare(effectiveDueDate(b) ?? "9999") || a.created_at.localeCompare(b.created_at))
+    key(a).localeCompare(key(b)) || a.created_at.localeCompare(b.created_at) || (a.id ?? "").localeCompare(b.id ?? ""))
 }
 
 /** Admin-wide grouping (Payments page). Void rows are left out. */

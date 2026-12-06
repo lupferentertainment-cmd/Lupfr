@@ -101,6 +101,12 @@ describe("admin payments: status, locks, badges", () => {
     expect(OVERDUE_INVOICE_DAYS).toBe(7)
     expect(invoiceDaysUntilDue("2027-03-14", "2027-03-13")).toBe(1) // across the DST change
   })
+  it("sort is stable: undated paid rows by paid day, identical timestamps by id", () => {
+    const paid = inst({ id: "z-paid", status: "paid", paid_at: "2026-11-24T20:00:00Z", amount_paid_cents: 1 })
+    const open = inst({ id: "a-open" })
+    expect(sortInstallments([open, paid]).map((r) => r.id)).toEqual(["z-paid", "a-open"])
+    expect(sortInstallments([inst({ id: "b" }), inst({ id: "a" })]).map((r) => r.id)).toEqual(["a", "b"])
+  })
   it("only the next unpaid installment (earliest due, undated last) gets the action", () => {
     const rows = [inst({ id: "paid", status: "paid", due_date: "2026-01-01" }), inst({ id: "tbd" }), inst({ id: "feb", due_date: "2027-02-01" }), inst({ id: "jan", due_date: "2027-01-15", status: "invoiced", stripe_invoice_id: "in_1" })]
     expect(nextUnpaid(rows)?.id).toBe("jan")
@@ -156,6 +162,11 @@ describe("admin payment actions (static guards)", () => {
     expect(body).toContain('.eq("status", "invoiced").eq("stripe_invoice_id", invoiceId)')
     expect(body).toContain('current.status === "paid"')
     expect(body).toContain('"invoice.voided"')
+    // A never-invoiced row is voided locally with the same DB guard as edit/delete (no Stripe call on that path).
+    const local = body.slice(body.indexOf("if (inst.status === EDITABLE_STATUS && !invoiceId)"), body.indexOf("const mode = stripeMode()"))
+    expect(local).toContain('editable(db.from("payment_installments").update({ status: "void" }), id)')
+    expect(local).toContain("if (!data?.length) throw new Reject(LOCKED)")
+    expect(local).not.toMatch(/stripe(Client)?\(|invoices\./)
   })
   it("contract upload stays inside client-docs/{client_id}/agreement/ and must be a PDF", () => {
     expect(fn("createContractUploadAction")).toContain("`${event.client_id}/agreement/${event.id}-signed-${Date.now()}.pdf`")

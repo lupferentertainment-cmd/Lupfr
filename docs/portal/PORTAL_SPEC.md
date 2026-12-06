@@ -122,6 +122,12 @@ Stripe payment status only** — no vendor costs, margins, venue agreements, ban
   - Only the next unpaid installment has an action: **Send invoice** (filled when it has a due date, outlined when
     the due date is missing), then **Invoice ↗** (Stripe hosted invoice) once invoiced. Never "Pay" in `/admin`.
     Other rows show their status. Edit / Mark paid / Delete (and invoice links) live in each row's "⋯" menu.
+  - "⋯" sheet (owner, 2026-12-05), in this order: details (incl. "Originally due …"), invoice links, **Edit**
+    ("Save changes"), **Mark paid** (method, date, amount; "Mark paid"), **Void** and **Delete**, each needing a
+    confirm tick. Void on a never-invoiced row is local (kept as Void, out of the balance); on an invoiced row it
+    voids in Stripe too, and that is the only action there. Paid rows are read-only. Primary buttons in the sheet are
+    flat bone (no gradient or glow); every admin sheet has an opaque backdrop.
+  - Paid rows sort by their paid day when they have no due date; ties break by creation time, then id.
   - iPhone: name on its own line, amount / due / status below; "+ Add installment" is a text link at the card bottom.
 - **Admin Send invoice rules (owner, 2026-12-05):** an installment needs a due date before it can be invoiced (the
   admin is asked for one); if its due date has already passed, the new invoice is due in 7 days (`days_until_due: 7`)

@@ -34,9 +34,10 @@ function Feedback({ result }: { result: AdminResult | null }) {
  * `closeDialogOnOk`: when the form sits inside a <dialog> (e.g. a MenuDialog), close it after a successful save.
  */
 export function ActionForm({
-  action, children, submitLabel = "Save", testId, resetOnOk = true, className, closeDialogOnOk = false,
+  action, children, submitLabel = "Save", testId, resetOnOk = true, className, closeDialogOnOk = false, submitClass = "btn pri",
 }: {
   action: Action; children: ReactNode; submitLabel?: string; testId?: string; resetOnOk?: boolean; className?: string; closeDialogOnOk?: boolean
+  submitClass?: string
 }) {
   const ref = useRef<HTMLFormElement>(null)
   const { pending, result, submit } = useAdminAction(action, () => {
@@ -47,7 +48,7 @@ export function ActionForm({
     <form ref={ref} action={submit} data-admin-form={testId} className={className}>
       {children}
       <Feedback result={result} />
-      <button type="submit" className="btn pri" disabled={pending}>{pending ? "Saving…" : submitLabel}</button>
+      <button type="submit" className={submitClass} disabled={pending}>{pending ? "Saving…" : submitLabel}</button>
     </form>
   )
 }
