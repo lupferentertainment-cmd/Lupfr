@@ -193,6 +193,13 @@ describe("canonical package workflow gate", () => {
     it("keeps external-link health checks inside route verification", () => {
         expect(verifyRoutesScript).toContain("verify_external_links")
     })
+
+    it("retries outside links twice then only warns, while lupfr.com links still fail", () => {
+        expect(verifyRoutesScript).toContain('EXTERNAL_RETRIES="${VERIFY_ROUTES_EXTERNAL_RETRIES:-2}"')
+        expect(verifyRoutesScript).toContain('[[ "$host" == "lupfr.com" || "$host" == *.lupfr.com ]]')
+        expect(verifyRoutesScript).toContain('is_own_host "$url" || tries=$((EXTERNAL_RETRIES + 1))')
+        expect(verifyRoutesScript).toContain("(outside site; not failing the build)")
+    })
     it("keeps blocked heavy assets from failing browser console crawl", () => {
         expect(verifyConsoleScript).toContain("_is_resource_console_noise")
     })

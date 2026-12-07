@@ -152,46 +152,75 @@ curl_external_status() {
   echo "$code"
 }
 
+# Outside sites get EXTERNAL_RETRIES more tries (EXTERNAL_RETRY_DELAY seconds apart); if they still look dead
+# it is only a WARN, so a third party's hiccup can never fail a deploy. Our own hosts (lupfr.com, *.lupfr.com)
+# stay strict: one dead answer fails the run.
+EXTERNAL_RETRIES="${VERIFY_ROUTES_EXTERNAL_RETRIES:-2}"
+EXTERNAL_RETRY_DELAY="${VERIFY_ROUTES_EXTERNAL_RETRY_DELAY:-3}"
+
+is_own_host() {
+  local host="${1#*://}"
+  host="${host%%[/?#]*}"
+  host="${host%%:*}"
+  host="$(echo "$host" | tr '[:upper:]' '[:lower:]')"
+  [[ "$host" == "lupfr.com" || "$host" == *.lupfr.com ]]
+}
+
 # Policy: a host that answers (even 401/403/405/429 bot-block) is "alive".
 # Only DNS/connection failure, 404/410, or 5xx mean the link is genuinely dead.
-check_external_link() {
-  local url="$1"
-  local code
-  code="$(curl_external_status "$url")"
-  case "$code" in
-    000)
-      echo "verify-routes: FAIL external ${url} -> no response (DNS/connection failure)"
-      return 1
-      ;;
-    404 | 410)
-      echo "verify-routes: FAIL external ${url} -> HTTP ${code} (dead link)"
-      return 1
-      ;;
-    5*)
-      echo "verify-routes: FAIL external ${url} -> HTTP ${code} (server error)"
-      return 1
-      ;;
-    timeout)
-      echo "verify-routes: WARN external ${url} -> timeout (treated as reachable)"
-      return 0
-      ;;
-    *)
-      echo "verify-routes: OK  external ${url} -> HTTP ${code}"
-      return 0
-      ;;
+# Prints the reason when dead, nothing when alive.
+external_dead_reason() {
+  case "$1" in
+    000) echo "no response (DNS/connection failure)" ;;
+    404 | 410) echo "HTTP $1 (dead link)" ;;
+    5*) echo "HTTP $1 (server error)" ;;
+    *) echo "" ;;
   esac
 }
 
+# Returns 0 = alive, 1 = dead (fails the run), 2 = outside link still dead after retries (warning only).
+check_external_link() {
+  local url="$1"
+  local code reason attempt=0 tries=1
+  is_own_host "$url" || tries=$((EXTERNAL_RETRIES + 1))
+  while :; do
+    attempt=$((attempt + 1))
+    code="$(curl_external_status "$url")"
+    reason="$(external_dead_reason "$code")"
+    [[ -z "$reason" || "$attempt" -ge "$tries" ]] && break
+    echo "verify-routes: RETRY external ${url} -> ${reason} (attempt ${attempt} of ${tries})"
+    sleep "$EXTERNAL_RETRY_DELAY"
+  done
+  if [[ -n "$reason" ]]; then
+    if is_own_host "$url"; then
+      echo "verify-routes: FAIL external ${url} -> ${reason}"
+      return 1
+    fi
+    echo "verify-routes: WARN external ${url} -> ${reason} after ${tries} tries (outside site; not failing the build)"
+    return 2
+  fi
+  if [[ "$code" == "timeout" ]]; then
+    echo "verify-routes: WARN external ${url} -> timeout (treated as reachable)"
+  else
+    echo "verify-routes: OK  external ${url} -> HTTP ${code}"
+  fi
+  return 0
+}
+
 verify_external_links() {
-  local total=0 failed=0 url
+  local total=0 failed=0 warned=0 url rc
   while IFS= read -r url; do
     [[ -z "$url" ]] && continue
     total=$((total + 1))
-    if ! check_external_link "$url"; then
+    rc=0
+    check_external_link "$url" || rc=$?
+    if [[ "$rc" -eq 1 ]]; then
       failed=$((failed + 1))
+    elif [[ "$rc" -eq 2 ]]; then
+      warned=$((warned + 1))
     fi
   done < "$EXTERNAL_LINKS_FILE"
-  echo "verify-routes: checked ${total} external link(s), ${failed} failing."
+  echo "verify-routes: checked ${total} external link(s), ${failed} failing, ${warned} outside link(s) warned."
   if [[ "$failed" -gt 0 ]]; then
     print_server_log
     exit 1

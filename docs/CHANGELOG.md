@@ -4,6 +4,10 @@ All notable project changes are recorded here.
 
 ## [Unreleased]
 
+### Changed
+
+- **External link check can't fail a deploy over an outside site's hiccup (owner, 2026-12-07).** `scripts/verify-routes.sh` now retries an outside link that looks dead (DNS/connection failure, 404/410, 5xx) twice, 3s apart; if it still fails it prints `WARN … (outside site; not failing the build)` instead of failing. Links to `lupfr.com` / `*.lupfr.com` stay strict (first dead answer fails), and the internal route crawl is unchanged. Tunable with `VERIFY_ROUTES_EXTERNAL_RETRIES` / `VERIFY_ROUTES_EXTERNAL_RETRY_DELAY`.
+
 ### Added
 
 - **Portal browser checks never change live settings (owner, 2026-12-07).** `verify-portal-pages`, `verify-portal-admin` and `verify-portal-rls` now only read the shared `payment_settings` / `portal_settings` rows (Production clients see them); a failed restore had briefly shown a test Zelle recipient on 2026-12-06. Zelle on/limit/off rendering moved to `tests/components/portal-zelle.behavior.test.tsx`; `tests/unit/portal-settings-guard.test.ts` forbids those writes in the scripts (moved out of the happy-dom component test, which broke the Vercel build on `node:` imports).
