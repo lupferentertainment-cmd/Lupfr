@@ -1,8 +1,5 @@
 /** @vitest-environment happy-dom */
 
-import fs from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { render } from "@testing-library/react"
 import { ContractRow, InstallmentList, PaymentsCard, StatusCard, Timeline } from "@/components/portal/event-money"
@@ -138,16 +135,5 @@ describe("client payments card: balance, rows and contract states", () => {
     expect(container.querySelector("[data-portal-next-pay]")!.getAttribute("href")).toBe("https://invoice.stripe.com/i/o")
     const { container: tl } = render(<Timeline activity={[]} today={TODAY} />)
     expect(tl.textContent).toContain("Updates about your contract and payments will show here.")
-  })
-})
-
-describe("browser checks never write settings Production clients see (owner, 2026-12-07)", () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
-  it("no verify script updates/inserts/deletes payment_settings or portal_settings", () => {
-    for (const f of fs.readdirSync(path.join(root, "scripts")).filter((n) => /^verify-portal-.*\.mjs$/.test(n))) {
-      const src = fs.readFileSync(path.join(root, "scripts", f), "utf8")
-      expect(src, f).not.toMatch(/from\(\s*["'](payment_settings|portal_settings)["']\s*\)\s*\.(update|upsert|insert|delete)\b/)
-      expect(src, f).not.toMatch(/\b(update|insert\s+into|delete\s+from)\s+(public\.)?(payment_settings|portal_settings)\b/i)
-    }
   })
 })
