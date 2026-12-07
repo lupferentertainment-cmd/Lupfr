@@ -10,7 +10,8 @@ import { wantsInvite } from "@/lib/portal/admin/accounts"
 import { addClientMember, InviteError, portalInviteOrigin, resendAccess } from "@/lib/portal/admin/invite"
 import {
   nextStepStatus, optionalDate, optionalHttpsUrl, optionalMoney, optionalText, parseBool, parseBrand, parseDocCategory, parseDocStatus,
-  parseEmail, parseRequestStatus, parseStage, parseStepIndex, parseTodoOwner, parseUuid, parseZelleRecipient, requiredText,
+  parseEmail, parseRequestStatus, parseSignedOn, parseStage, parseStepIndex, parseTodoOwner, parseUuid, parseZelleRecipient, requiredText,
+  signedAtForDay,
 } from "@/lib/portal/admin/input"
 import {
   EDITABLE_STATUS, formatCents, invoiceDaysUntilDue, paidAtFromDate, parseAmountCents, parseManualMethod,
@@ -19,7 +20,7 @@ import { parseMessage } from "@/lib/portal/actions-input"
 import { getPortalStripe, isStripeMissing, stripeErrorMessage, stripeMode } from "@/lib/portal/stripe"
 import { getPortalAdminClient } from "@/lib/portal/supabase/admin"
 import type { ActivityType } from "@/lib/portal/types"
-import { todayInPortalTz } from "@/lib/portal/view-model"
+import { formatDate, todayInPortalTz } from "@/lib/portal/view-model"
 import { enforceRateLimit } from "@/lib/rate-limit"
 
 /**
@@ -683,14 +684,19 @@ export async function voidInvoiceAction(fd: FormData): Promise<AdminResult> {
 const CONTRACT_BUCKET = "client-docs"
 
 async function readEventForContract(db: SupabaseClient, eventId: string) {
-  const { data, error } = await db.from("events").select("id, name, client_id, contract_status, signed_contract_path").eq("id", eventId).maybeSingle()
+  const { data, error } = await db.from("events").select("id, name, client_id, contract_status, signed_at, signed_contract_path").eq("id", eventId).maybeSingle()
   dbError(error, "read event")
   return need(data, "That event no longer exists.")
 }
 
+// The "Signed on" day lives only in events.signed_at. activity_log is insert-only: the client timeline shows its
+// "Contract signed" entry on signed_at's day (timelineDays), so a date change never edits the log.
+const SIGNED_ON_ERROR = "Enter the date the contract was signed (not in the future)."
+
 export async function createContractUploadAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { db } = await admin()
+    need(parseSignedOn(fd.get("signed_on"), todayInPortalTz()), SIGNED_ON_ERROR)
     const event = await readEventForContract(db, need(parseUuid(fd.get("event_id")), "Unknown event."))
     const path = `${event.client_id}/agreement/${event.id}-signed-${Date.now()}.pdf`
     const { data, error } = await db.storage.from(CONTRACT_BUCKET).createSignedUploadUrl(path)
@@ -704,6 +710,7 @@ export async function confirmContractUploadAction(fd: FormData): Promise<AdminRe
   return run(async () => {
     const { actor, db } = await admin()
     const event = await readEventForContract(db, need(parseUuid(fd.get("event_id")), "Unknown event."))
+    const signedOn = need(parseSignedOn(fd.get("signed_on"), todayInPortalTz()), SIGNED_ON_ERROR)
     const path = String(fd.get("path") ?? "")
     const folder = `${event.client_id}/agreement`
     const name = path.slice(folder.length + 1)
@@ -717,15 +724,31 @@ export async function confirmContractUploadAction(fd: FormData): Promise<AdminRe
       await db.storage.from(CONTRACT_BUCKET).remove([path])
       throw new Reject("The signed contract must be a PDF.")
     }
-    const patch = { contract_status: "signed", signed_at: new Date().toISOString(), signed_contract_path: path }
+    const patch = { contract_status: "signed", signed_at: signedAtForDay(signedOn), signed_contract_path: path }
     const { error } = await db.from("events").update(patch).eq("id", event.id)
     dbError(error, "mark contract signed")
     await writeAudit(db, {
       actor, action: "update", table: "events", rowId: event.id,
-      before: { contract_status: event.contract_status, signed_contract_path: event.signed_contract_path }, after: patch,
+      before: { contract_status: event.contract_status, signed_at: event.signed_at, signed_contract_path: event.signed_contract_path }, after: patch,
     })
     if (event.contract_status !== "signed") await logActivity(db, event.id, "contract.signed", "Contract signed")
-    return { ok: true, message: "Signed contract saved." }
+    return { ok: true, message: `Signed contract saved (signed ${formatDate(signedOn)}).` }
+  })
+}
+
+/** Change the "Signed on" date of an already signed contract (no re-upload). */
+export async function setContractSignedDateAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const eventId = need(parseUuid(fd.get("event_id")), "Unknown event.")
+    const signedOn = need(parseSignedOn(fd.get("signed_on"), todayInPortalTz()), SIGNED_ON_ERROR)
+    const event = await readEventForContract(db, eventId)
+    const signedAt = signedAtForDay(signedOn)
+    const { data, error } = await db.from("events").update({ signed_at: signedAt }).eq("id", eventId).eq("contract_status", "signed").select("id")
+    dbError(error, "set signed date")
+    if (!data?.length) throw new Reject("Upload the signed PDF first; the date is set with it.")
+    await writeAudit(db, { actor, action: "update", table: "events", rowId: eventId, before: { signed_at: event.signed_at }, after: { signed_at: signedAt } })
+    return { ok: true, message: `Signed date set to ${formatDate(signedOn)}.` }
   })
 }
 

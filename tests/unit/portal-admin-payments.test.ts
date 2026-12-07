@@ -135,7 +135,7 @@ describe("admin payment actions (static guards)", () => {
   it("every installment, invoice and contract action checks the admin session first", () => {
     for (const name of [
       "addInstallmentAction", "updateInstallmentAction", "deleteInstallmentAction", "markInstallmentPaidAction", "sendInvoiceAction",
-      "voidInvoiceAction", "confirmContractUploadAction",
+      "voidInvoiceAction", "confirmContractUploadAction", "setContractSignedDateAction",
     ]) {
       expect(fn(name), name).toMatch(/return run\(async \(\) => \{\s+const \{ actor, db \} = await admin\(\)/)
     }
@@ -175,6 +175,12 @@ describe("admin payment actions (static guards)", () => {
     expect(confirm).toContain('if (!path.startsWith(`${folder}/`) || !new RegExp(`^${event.id}-signed-\\\\d{10,16}\\\\.pdf$`).test(name))')
     expect(confirm).toContain('object.metadata?.mimetype !== "application/pdf"')
     expect(confirm).toContain('contract_status: "signed"')
+    expect(confirm).toContain("signed_at: signedAtForDay(signedOn)")
+    expect(confirm).not.toContain("new Date().toISOString()")
+    const setDate = fn("setContractSignedDateAction")
+    expect(setDate).toContain('.eq("contract_status", "signed")')
+    expect(setDate).toContain("parseSignedOn(fd.get(\"signed_on\"), todayInPortalTz())")
+    expect(setDate).toContain("writeAudit(")
   })
   it("edit / delete / mark paid are guarded in the database and reject locked rows", () => {
     expect(actions).toMatch(/q\.eq\("id", id\)\.eq\("status", EDITABLE_STATUS\)\.is\("stripe_invoice_id", null\)/)

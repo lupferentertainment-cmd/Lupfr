@@ -107,7 +107,7 @@ export default async function PortalEventsPage({ searchParams }: { searchParams:
 
       <section className="card grp" data-portal-timeline-card>
         <div className="gh"><div><h3>Timeline</h3></div></div>
-        <Timeline activity={money.activity} today={today} />
+        <Timeline activity={money.activity} today={today} signedAt={event.contract_status === "signed" ? event.signed_at : null} />
       </section>
 
       <section className="card">

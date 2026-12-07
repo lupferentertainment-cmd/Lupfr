@@ -237,6 +237,8 @@
 .pt .psline b.gold{color:var(--champ)}
 .pt .psline b.bad{color:#F08A92}
 .pt .psline .sep{color:var(--dim)}
+.pt form.contract-date{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.pt form.contract-date > :not(label):not(button){flex-basis:100%;order:3;margin:0}
 .pt .menu-dialog .menu-body{display:flex;flex-direction:column;gap:14px}.pt label.confirm-row{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:14px;line-height:1.4;color:var(--ink)}
 .pt label.confirm-row input{width:20px;height:20px;min-height:0;flex:none;margin:1px 0 0;padding:0;accent-color:var(--gold)}
 .pt .menu-dialog .mh{font:400 11px var(--font-mono);letter-spacing:1.6px;text-transform:uppercase;color:var(--gold);margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
@@ -459,6 +461,7 @@
 .pt .cx-strip span{font:400 10px var(--font-mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pt .cx-strip li.done i{background:var(--ink)}
 .pt .cx-strip li.done span{color:var(--ink)}
+.pt .cx-strip small{margin-top:-4px;font:400 11px/1 var(--font-mono);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pt .cx-strip li.current i{background:#6E6A62}
 .pt .cx-strip li.current span{color:var(--mute)}
 .pt .cx-next{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:16px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--card2)}

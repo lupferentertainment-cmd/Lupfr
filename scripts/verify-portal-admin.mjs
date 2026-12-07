@@ -124,11 +124,8 @@ async function sheet(page, id, fill) {
 }
 
 const browser = await chromium.launch()
-let prevShowPrices = null
-let prevZelle = null
 try {
   const services = must(await admin.from("services").select("id").eq("active", true).order("sort").limit(1), "services")
-  prevShowPrices = must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "settings").show_prices
 
   // Existing portal user (no membership yet) to test the "linked" path + the client-side view.
   const existingEmail = `portal-${tag}-existing@example.com`
@@ -408,43 +405,28 @@ try {
   await page.goto(`${BASE}/admin/todos?f=open&by=owner`)
   check("to-dos grouped by owner", (await page.locator(`[data-admin-todo="${clientTodo.id}"]`).count()) === 1)
 
+  // Settings rows are shared with Production clients: this check NEVER saves them (owner, 2026-12-07). It checks the
+  // forms show the live values and submits only input the server refuses, then proves the row is unchanged.
+  // Valid saves are covered by the unit tests of the parsers + the action's static guards.
   await page.goto(`${BASE}/admin/settings`)
-  const showForm = page.locator('form[data-admin-form="show-prices"]')
-  const box = showForm.locator('input[name="show_prices"]')
-  await box.setChecked(!prevShowPrices)
-  await showForm.locator('button[type="submit"]').click()
-  await page.waitForTimeout(1500)
-  check("settings: show prices toggles", must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "s").show_prices === !prevShowPrices)
-  must(await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true), "restore prices")
-
-  // Zelle settings (0008) on the shared single row: saved first, restored right after (and in finally).
-  prevZelle = must(await admin.from("payment_settings").select("zelle, zelle_name, note, zelle_max_cents").eq("id", true).single(), "zelle")
+  const liveShow = must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "s").show_prices
+  check("settings: show prices form reflects the live value (not submitted)",
+    (await page.locator('form[data-admin-form="show-prices"] input[name="show_prices"]').isChecked()) === liveShow)
   {
-    await page.goto(`${BASE}/admin/settings`)
+    const cols = "zelle, zelle_name, note, zelle_max_cents"
+    const before = must(await admin.from("payment_settings").select(cols).eq("id", true).single(), "zelle")
     const zf = page.locator('form[data-admin-form="zelle-settings"]')
-    const saveZelle = async (fill, re) => {
-      await fill()
+    check("settings: Zelle form shows the live recipient", (await zf.locator('input[name="zelle"]').inputValue()) === (before.zelle ?? ""))
+    const refused = async (field, value, text) => {
+      await page.goto(`${BASE}/admin/settings`)
+      await zf.locator(`[name="${field}"]`).fill(value)
       await zf.locator('button[type="submit"]').click()
-      await zf.locator(re.ok ? "[data-admin-ok]" : "[data-admin-error]", { hasText: re.text }).waitFor({ timeout: 15000 })
+      await zf.locator("[data-admin-error]", { hasText: text }).waitFor({ timeout: 15000 })
+      const now = must(await admin.from("payment_settings").select(cols).eq("id", true).single(), "z")
+      return JSON.stringify(now) === JSON.stringify(before)
     }
-    await saveZelle(async () => {
-      await zf.locator('input[name="zelle"]').fill("+1 626-555-0100")
-      await zf.locator('input[name="zelle_name"]').fill("LUPFR Entertainment")
-      await zf.locator('textarea[name="note"]').fill("Bank limits apply. For larger amounts, use Pay now.")
-      await zf.locator('input[name="zelle_max"]').fill("$2,500")
-    }, { ok: true, text: "Zelle settings saved" })
-    const z = must(await admin.from("payment_settings").select("zelle, zelle_name, note, zelle_max_cents").eq("id", true).single(), "zelle")
-    check("settings: Zelle recipient (phone formatted), name, note, hide-above saved", z.zelle === "(626) 555-0100" && z.zelle_name === "LUPFR Entertainment"
-      && z.note === "Bank limits apply. For larger amounts, use Pay now." && Number(z.zelle_max_cents) === 250000, JSON.stringify(z))
-    await saveZelle(async () => { await zf.locator('input[name="zelle"]').fill("not a recipient") }, { ok: false, text: "email address or a 10-digit" })
-    check("settings: invalid Zelle recipient refused, nothing saved", must(await admin.from("payment_settings").select("zelle").eq("id", true).single(), "z").zelle === "(626) 555-0100")
-    await saveZelle(async () => {
-      await zf.locator('input[name="zelle"]').fill("")
-      await zf.locator('input[name="zelle_max"]').fill("")
-    }, { ok: true, text: "Zelle is off" })
-    const off = must(await admin.from("payment_settings").select("zelle, zelle_max_cents").eq("id", true).single(), "z")
-    check("settings: blank recipient = Zelle off; blank hide-above = no limit", off.zelle === null && off.zelle_max_cents === null)
-    must(await admin.from("payment_settings").update(prevZelle).eq("id", true), "restore zelle")
+    check("settings: invalid Zelle recipient refused, live row unchanged", await refused("zelle", "not a recipient", "email address or a 10-digit"))
+    check("settings: invalid hide-above amount refused, live row unchanged", await refused("zelle_max", "abc", "dollar amount"))
   }
 
   // ---------------------------------------------------------------- 8. server actions refuse non-admins
@@ -644,8 +626,6 @@ try {
   failures.push(`crashed: ${err instanceof Error ? (process.env.PORTAL_DEBUG ? err.stack : err.message) : String(err)}`)
 } finally {
   await browser.close()
-  if (prevShowPrices !== null) await admin.from("portal_settings").update({ show_prices: prevShowPrices }).eq("id", true)
-  if (prevZelle) await admin.from("payment_settings").update(prevZelle).eq("id", true)
   for (const id of created.users) await admin.auth.admin.deleteUser(id).catch(() => {})
   if (created.clients.length) await admin.from("clients").delete().in("id", created.clients)
 }

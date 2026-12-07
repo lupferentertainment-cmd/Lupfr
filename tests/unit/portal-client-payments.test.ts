@@ -2,8 +2,10 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { cents, dayLabel, isOpen, nextStep, pacificDay, progressStrip, sortClientInstallments, zelleOption } from "@/lib/portal/client-payments"
-import { parseZelleRecipient } from "@/lib/portal/admin/input"
+import {
+  cents, dayLabel, isOpen, nextStep, pacificDay, progressStrip, sortClientInstallments, timelineDays, zelleOption,
+} from "@/lib/portal/client-payments"
+import { parseSignedOn, parseZelleRecipient, signedAtForDay } from "@/lib/portal/admin/input"
 import type { ClientInstallmentRow, ContractStatus } from "@/lib/portal/types"
 
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
@@ -171,5 +173,32 @@ describe("client view wiring", () => {
     expect(src).toMatch(/SIGNED_URL_SECONDS = 60\b/)
     expect(src).toContain('"Cache-Control": "no-store"')
     expect(src).not.toMatch(/\.(insert|update|delete|upsert)\(/)
+  })
+})
+
+describe('contract "Signed on" date (owner, 2026-12-06)', () => {
+  it("accepts a real day from 2020 up to today; refuses future, blank and invalid", () => {
+    expect(parseSignedOn("2026-11-18", TODAY)).toBe("2026-11-18")
+    expect(parseSignedOn(" 2026-12-05 ", TODAY)).toBe("2026-12-05")
+    for (const bad of ["2026-12-06", "", null, undefined, "2026-02-30", "11/18/2026", "2019-12-31"]) expect(parseSignedOn(bad, TODAY), String(bad)).toBeUndefined()
+  })
+  it("stored as Pacific noon, so its Pacific day is the chosen day in PST and PDT", () => {
+    for (const day of ["2026-11-18", "2026-07-04", "2026-03-08", "2026-11-01", "2026-12-31"]) expect(pacificDay(signedAtForDay(day)), day).toBe(day)
+  })
+  it("the done Signed segment carries the signed day; nothing else does", () => {
+    const strip = progressStrip({ ...ev(), signed_at: signedAtForDay("2026-11-18") }, [], null, TODAY)
+    expect(strip[0]).toMatchObject({ key: "signed", state: "done", date: "Nov 18" })
+    expect(strip.slice(1).every((s) => s.date === undefined)).toBe(true)
+    expect(progressStrip({ ...ev("sent"), signed_at: null }, [], null, TODAY)[0].date).toBeUndefined()
+    const signedDay = timelineDays([
+      { id: "i", type: "invoice.sent", created_at: "2026-12-01T18:00:00Z" },
+      { id: "c", type: "contract.signed", created_at: "2026-12-04T18:00:00Z" },
+      { id: "p", type: "payment.received", created_at: "2026-11-20T18:00:00Z" },
+    ], signedAtForDay("2026-11-18"))
+    expect(signedDay.map((a) => `${a.id}:${a.day}`).join()).toBe("i:2026-12-01,p:2026-11-20,c:2026-11-18")
+    expect(timelineDays([{ type: "contract.signed", created_at: "2026-12-04T18:00:00Z" }], null)[0].day).toBe("2026-12-04")
+    const undated = progressStrip(ev(), [], null, TODAY)[0]
+    expect(undated.state).toBe("done")
+    expect(undated.date).toBeUndefined()
   })
 })

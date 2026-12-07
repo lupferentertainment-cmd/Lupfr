@@ -4,7 +4,7 @@
  * `client_installments.due_date` is already the effective date (Stripe's invoice due date while invoiced).
  */
 import type {
-  ClientEventRow, ClientInstallmentRow, ClientZelleSettings, InstallmentDisplayStatus, PaymentSummaryRow,
+  ActivityRow, ClientEventRow, ClientInstallmentRow, ClientZelleSettings, InstallmentDisplayStatus, PaymentSummaryRow,
 } from "@/lib/portal/types"
 import { daysUntil, safeHttpsUrl, todayInPortalTz } from "@/lib/portal/view-model"
 
@@ -54,12 +54,13 @@ export function sortClientInstallments<T extends Pick<ClientInstallmentRow, "id"
 }
 
 export type StripState = "done" | "current" | "future"
-export type StripSegment = { key: "signed" | "deposit" | "payments" | "event"; label: string; state: StripState }
+export type StripSegment = { key: "signed" | "deposit" | "payments" | "event"; label: string; state: StripState; date?: string }
 
-type EventFields = Pick<ClientEventRow, "date" | "contract_status">
+type EventFields = Pick<ClientEventRow, "date" | "contract_status"> & Partial<Pick<ClientEventRow, "signed_at">>
 type SummaryFields = Pick<PaymentSummaryRow, "total_contracted_cents" | "balance_cents">
 
-/** Signed · Deposit · Payments · Event. Completed = done; the first not-completed = current; the rest future. */
+/** Signed · Deposit · Payments · Event. Completed = done; the first not-completed = current; the rest future.
+ * A done Signed segment carries the contract's "Signed on" day (events.signed_at, set by the admin). */
 export function progressStrip(event: EventFields, rows: ClientInstallmentRow[], summary: SummaryFields | null, today: string): StripSegment[] {
   const sorted = sortClientInstallments(rows)
   const done = {
@@ -71,11 +72,25 @@ export function progressStrip(event: EventFields, rows: ClientInstallmentRow[], 
   const labels = { signed: "Signed", deposit: "Deposit", payments: "Payments", event: "Event" } as const
   let currentSeen = false
   return (["signed", "deposit", "payments", "event"] as const).map((key) => {
+    if (key === "signed" && done.signed && event.signed_at) {
+      return { key, label: labels[key], state: "done" as const, date: dayLabel(pacificDay(event.signed_at), today) }
+    }
     if (done[key]) return { key, label: labels[key], state: "done" as const }
     const state: StripState = currentSeen ? "future" : "current"
     currentSeen = true
     return { key, label: labels[key], state }
   })
+}
+
+/**
+ * Timeline entries with the Pacific day to show, newest first. activity_log is insert-only, so a "Contract
+ * signed" entry keeps its insert time; it is shown (and ordered) on the contract's "Signed on" day instead.
+ */
+export function timelineDays<T extends Pick<ActivityRow, "type" | "created_at">>(activity: T[], signedAt: string | null | undefined) {
+  return activity
+    .map((a, i) => ({ a, i, day: a.type === "contract.signed" && signedAt ? pacificDay(signedAt) : pacificDay(a.created_at) }))
+    .sort((x, y) => (x.day === y.day ? x.i - y.i : x.day < y.day ? 1 : -1))
+    .map(({ a, day }) => ({ ...a, day }))
 }
 
 /** `kind` picks the box label: "Next payment" for payment steps, "Next step" for the contract. */

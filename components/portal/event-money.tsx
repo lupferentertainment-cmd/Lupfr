@@ -1,5 +1,5 @@
 import {
-  CLIENT_STATUS, cents, dayLabel, nextStep, pacificDay, progressStrip, sortClientInstallments, zelleOption, type ZelleOption,
+  CLIENT_STATUS, cents, dayLabel, nextStep, pacificDay, progressStrip, sortClientInstallments, timelineDays, zelleOption, type ZelleOption,
 } from "@/lib/portal/client-payments"
 import { safeHttpsUrl } from "@/lib/portal/view-model"
 import type { ActivityRow, ClientEventRow, ClientInstallmentRow, ClientZelleSettings, PaymentSummaryRow } from "@/lib/portal/types"
@@ -26,6 +26,7 @@ export function StatusCard({ event, rows, summary, today, title }: {
           <li key={s.key} className={s.state} data-portal-strip={s.key} data-state={s.state}>
             <i aria-hidden="true" />
             <span>{s.label}<span className="sr-only">{s.state === "done" ? " — done" : s.state === "current" ? " — in progress" : ""}</span></span>
+            {s.date ? <small data-portal-strip-date>{s.date}</small> : null}
           </li>
         ))}
       </ol>
@@ -130,13 +131,13 @@ export function ContractRow({ event, today }: { event: Ev; today: string }) {
 }
 
 /** Client-safe activity (the view already filters types), newest first. */
-export function Timeline({ activity, today }: { activity: ActivityRow[]; today: string }) {
+export function Timeline({ activity, today, signedAt = null }: { activity: ActivityRow[]; today: string; signedAt?: string | null }) {
   if (!activity.length) return <p className="note" style={{ margin: "10px 0 0" }}>Updates about your contract and payments will show here.</p>
   return (
     <ol className="cx-tl" data-portal-timeline>
-      {activity.map((a) => (
+      {timelineDays(activity, signedAt).map((a) => (
         <li key={a.id} data-portal-activity={a.type}>
-          <time dateTime={a.created_at}>{dayLabel(pacificDay(a.created_at), today)}</time>
+          <time dateTime={a.day}>{dayLabel(a.day, today)}</time>
           <span>{a.message}</span>
         </li>
       ))}

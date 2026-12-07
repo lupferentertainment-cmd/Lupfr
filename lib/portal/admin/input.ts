@@ -45,6 +45,18 @@ export function optionalDate(value: unknown): string | null | undefined {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value ? value : undefined
 }
 
+/**
+ * Contract "Signed on" day: a real YYYY-MM-DD from 2020-01-01 up to `today` (Pacific). Blank/invalid/future →
+ * undefined (the form always sends a value; upload defaults it to today).
+ */
+export function parseSignedOn(value: unknown, today: string): string | undefined {
+  const day = optionalDate(typeof value === "string" ? value.trim() : value)
+  return day && day >= "2020-01-01" && day <= today ? day : undefined
+}
+
+/** events.signed_at for a signed day: Pacific noon (−08:00 is noon PST / 1 pm PDT), so its Pacific day is `day`. */
+export const signedAtForDay = (day: string) => `${day}T12:00:00-08:00`
+
 /** Dollar amount (accepts "$12,500.50"); blank → null (a blank budget stays blank); invalid → undefined. */
 export function optionalMoney(value: unknown): number | null | undefined {
   if (value === null || value === undefined) return null

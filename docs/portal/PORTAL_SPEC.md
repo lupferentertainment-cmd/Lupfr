@@ -133,6 +133,10 @@ Stripe payment status only** — no vendor costs, margins, venue agreements, ban
     show. iPhone: label on its own line, amount · due · action beneath.
   - Signed contract: "Contract · Signed Nov 10" + **Download PDF** on Events/Payments and in Documents → Agreement,
     via `GET /api/portal/contract/[eventId]` (membership checked with the client's session, then a 60s signed URL).
+  - **Signed on** (owner, 2026-12-06): the signed date is the day the admin enters, not the upload day. Upload /
+    Replace PDF shows a "Signed on" date (default today, no future dates); the contract card lets the admin change it
+    later without re-uploading. The client's contract row, Documents, the strip's Signed segment (date under the
+    label) and the timeline's "Contract signed" entry all use it.
   - Events page also shows a **Timeline** of client-safe activity (newest first).
 - **Admin payment screens — condensed layout (owner, 2026-12-05)** (`components/portal/admin/installments.tsx`,
   `.pg*` rules in `app/client/portal.css`), on `/admin/payments`, the client Payments tab and the event page's card:

@@ -315,19 +315,14 @@ async function assertClientView(name, sb, me, other, userId) {
   if (!up.error && up.data?.path) created.storage.push(up.data.path)
 }
 
+// portal_settings is shared with Production clients: read only, never toggled here (owner, 2026-12-07). The view is
+// checked in whichever state is live; /client never shows prices either way (loader strips price_label, unit guard).
 async function assertPricesHidden(sb) {
-  const before = must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "read portal_settings")
-  try {
-    must(await admin.from("portal_settings").update({ show_prices: true }).eq("id", true), "show prices")
-    const shown = await rows(sb, "client_services")
-    check("services: visible to members", shown.length > 0)
-    check("services: prices present when shown", shown.every((s) => s.tiers.every((t) => typeof t.price_label === "string")))
-    must(await admin.from("portal_settings").update({ show_prices: false }).eq("id", true), "hide prices")
-    const hidden = await rows(sb, "client_services")
-    check("services: prices stripped when hidden", hidden.length > 0 && hidden.every((s) => s.tiers.every((t) => !("price_label" in t) && t.description)))
-  } finally {
-    await admin.from("portal_settings").update({ show_prices: before.show_prices }).eq("id", true)
-  }
+  const live = must(await admin.from("portal_settings").select("show_prices").eq("id", true).single(), "read portal_settings").show_prices
+  const list = await rows(sb, "client_services")
+  check("services: visible to members", list.length > 0)
+  if (live) check("services (live show_prices=on): prices present", list.every((s) => s.tiers.every((t) => typeof t.price_label === "string")))
+  else check("services (live show_prices=off): prices stripped", list.every((s) => s.tiers.every((t) => !("price_label" in t) && t.description)))
 }
 
 async function assertAnonSeesNothing() {

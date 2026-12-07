@@ -1,11 +1,11 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { AutoSelect, SheetForm } from "@/components/portal/admin/action-form"
+import { ActionForm, AutoSelect, SheetForm } from "@/components/portal/admin/action-form"
 import { EditableTracker, EventFields, clientHref } from "@/components/portal/admin/parts"
 import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { PlanHead } from "@/components/portal/tracker"
-import { createEventAction, deleteEventAction, setRequestStatusAction, updateEventAction } from "../../../actions"
+import { createEventAction, deleteEventAction, setContractSignedDateAction, setRequestStatusAction, updateEventAction } from "../../../actions"
 import { ContractUpload } from "@/components/portal/admin/contract-upload"
 import { DealPaymentsCard } from "@/components/portal/admin/installments"
 import {
@@ -91,10 +91,22 @@ export default async function AdminClientEventsPage({ params, searchParams }: { 
           <span style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
             {contractUrl ? <a className="btn sm" href={contractUrl} target="_blank" rel="noopener noreferrer" data-admin-contract-link>Signed PDF ↗</a> : null}
             {portalConfig ? (
-              <ContractUpload eventId={event.id} config={portalConfig} label={event.signed_contract_path ? "Replace PDF" : "Upload signed PDF"} />
+              <ContractUpload eventId={event.id} config={portalConfig} today={today} label={event.signed_contract_path ? "Replace PDF" : "Upload signed PDF"} />
             ) : null}
           </span>
         </div>
+        {event.contract_status === "signed" && event.signed_at ? (
+          <ActionForm action={setContractSignedDateAction} testId="contract-signed-on" submitLabel="Save date" submitClass="btn sm" resetOnOk={false}
+            className="contract-date">
+            <input type="hidden" name="event_id" value={event.id} />
+            <label className="note" style={{ display: "inline-flex", alignItems: "center", gap: 8, margin: 0 }}>
+              Signed on
+              <input type="date" name="signed_on" defaultValue={todayInPortalTz(new Date(event.signed_at))} min="2020-01-01" max={today} required
+                key={event.signed_at} aria-label="Signed on" />
+            </label>
+          </ActionForm>
+        ) : null}
+        <p className="note" style={{ margin: "10px 0 0" }}>The client sees the Signed on date; it doesn&apos;t change when you replace the PDF unless you pick a new one.</p>
       </section>
 
       <DealPaymentsCard
