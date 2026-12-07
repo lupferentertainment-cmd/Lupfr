@@ -58,7 +58,9 @@ export function InviteFields() {
 }
 
 /** All event fields (public + admin-only). Used by "New deal" and "Edit event". */
-export function EventFields({ event, clients }: { event?: AdminEvent; clients?: Pick<ClientRow, "id" | "name">[] }) {
+export function EventFields({ event, clients, defaultStage }: {
+  event?: AdminEvent; clients?: Pick<ClientRow, "id" | "name">[]; defaultStage?: AdminEvent["sales_stage"]
+}) {
   const p = event?.private
   return (
     <>
@@ -74,7 +76,7 @@ export function EventFields({ event, clients }: { event?: AdminEvent; clients?: 
       <Field label="Event name"><input name="name" required maxLength={200} defaultValue={dv(event?.name)} /></Field>
       <div className="grid2" style={{ gap: 12 }}>
         <Field label="Sales stage (admin only)">
-          <select name="sales_stage" defaultValue={event?.sales_stage ?? "qualify"}>
+          <select name="sales_stage" defaultValue={event?.sales_stage ?? defaultStage ?? "qualify"}>
             {SALES_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
           </select>
         </Field>
@@ -123,17 +125,6 @@ export function EventFields({ event, clients }: { event?: AdminEvent; clients?: 
         </div>
       </details>
     </>
-  )
-}
-
-export function DealCard({ event, clientName, payment }: { event: AdminEvent; clientName: string; payment?: ReactNode }) {
-  return (
-    <Link className="deal" href={clientHref(event.client_id, "events", event.id)} style={{ ...brandVars(event.brand), borderLeftColor: "var(--bc)", textDecoration: "none" }} data-admin-deal={event.id}>
-      <span className="dr"><BrandMark brand={event.brand} size="13px" /><span className="dv">{event.private?.value != null ? money(event.private.value) : "—"}</span></span>
-      <b>{event.name}</b>
-      <small>{clientName}</small>
-      {payment ? <span className="dpay">{payment}</span> : null}
-    </Link>
   )
 }
 

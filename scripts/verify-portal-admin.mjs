@@ -154,9 +154,10 @@ try {
   await adminLogin(page, BASE, { code: usedCode })
   await page.waitForURL(/\/admin\/?$/)
   await settle(page)
-  check("login with password + 2FA reaches the portal Dashboard", (await page.locator("[data-admin-pipeline]").count()) === 1)
-  check("dashboard: 4 KPI cards", (await page.locator("[data-admin-stats] .stat").count()) === 4)
-  check("dashboard: 5 stage columns", (await page.locator("[data-admin-pipeline] .pcol").count()) === 5)
+  check("login with password + 2FA reaches the portal Dashboard", (await page.locator("[data-admin-board]").count()) === 1)
+  check("dashboard: 3 KPI boxes", (await page.locator("[data-admin-kpis] > div").count()) === 3)
+  check("dashboard: 4 stage columns (Lead · Quoting · Sent · Signed)",
+    (await page.locator("[data-admin-board] .bcol").evaluateAll((els) => els.map((e) => e.getAttribute("data-admin-col")).join())) === "lead,quoting,sent,signed")
 
   const replay = await browser.newContext()
   const rp = await replay.newPage()
@@ -175,7 +176,7 @@ try {
     return true
   }
   await page.goto(`${BASE}/admin/clients`)
-  check("nav + page say Accounts", /accounts/i.test(await page.locator('nav[aria-label="Portal admin"] a[aria-current="page"]').innerText())
+  check("Clients tab active; page says Accounts", /clients/i.test(await page.locator('[aria-label="Portal admin"] a[aria-current="page"]').innerText())
     && /^accounts\.$/i.test((await page.locator("h1").first().innerText()).trim()))
   const firstEmail = `portal-${tag}-first@example.com`
   await sheet(page, "new-client", async (f) => {
@@ -396,8 +397,8 @@ try {
   // ---------------------------------------------------------------- 7. dashboard, inbox, settings
   await page.goto(`${BASE}/admin`)
   await settle(page)
-  check("dashboard: deal card in Booked column", (await page.locator(`[data-admin-stage="booked"] [data-admin-deal="${eventId}"]`).count()) === 1)
-  check("dashboard: needs attention lists the labelled LUPFR to-do", (await page.locator("[data-admin-attention]").innerText()).includes("chase venue deposit"))
+  check("dashboard: booked deal tile in the Signed column", (await page.locator(`[data-admin-col="signed"] [data-admin-deal="${eventId}"]`).count()) === 1)
+  check("dashboard: Tasks tab counts the open LUPFR to-dos", Number(await page.locator('[data-admin-nav-count="todos"]').innerText().catch(() => "0")) >= 2)
   await page.goto(`${BASE}/admin/inbox`)
   check("inbox: reply needed for this client", (await page.locator(`[data-admin-thread="${clientId}"]`).innerText()).toUpperCase().includes("REPLY NEEDED"))
   await page.goto(`${BASE}/admin/events?stage=booked&brand=OUT%2F%2FSIDE`)
@@ -586,8 +587,8 @@ try {
         const mm = await p.evaluate(() => ({ doc: document.documentElement.scrollWidth, vw: window.innerWidth }))
         check(`${key} @${width}px: no horizontal overflow`, mm.doc <= mm.vw, `${mm.doc} > ${mm.vw}`)
         if (width === 390) {
-          const nav = await p.locator('nav[aria-label="Portal admin"]').boundingBox()
-          check(`${key} @390: bottom tab bar`, !!nav && nav.y > 700)
+          const nav = await p.locator('[aria-label="Portal admin"]').boundingBox()
+          check(`${key} @390: top tab strip`, !!nav && nav.y < 120)
           if (SHOTS && ["admin-dashboard", "admin-client", "admin-client-events", "admin-client-todos", "admin-client-documents"].includes(key)) {
             await p.screenshot({ path: `${SHOTS}/${key}-390.png` })
           }
@@ -604,7 +605,7 @@ try {
     await adminLogin(hp, ADMIN_HOST_BASE)
     await hp.waitForURL(new RegExp(`^${ADMIN_HOST_BASE.replace(/[.:/]/g, "\\$&")}(/admin)?/?$`))
     await settle(hp)
-    check("admin.localhost: dashboard at /", (await hp.locator("[data-admin-pipeline]").count()) === 1)
+    check("admin.localhost: dashboard at /", (await hp.locator("[data-admin-board]").count()) === 1)
     await hp.goto(`${ADMIN_HOST_BASE}/clients/${clientId}/messages`)
     await settle(hp)
     const f = hp.locator('form[data-admin-form="admin-message"]')

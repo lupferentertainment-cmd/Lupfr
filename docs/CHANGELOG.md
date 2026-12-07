@@ -6,6 +6,13 @@ All notable project changes are recorded here.
 
 ### Changed
 
+- **Portal admin v2, phase 1: top navigation + dashboard (owner, 2026-12-07).** Built from `docs/portal/PORTAL_DESIGN_V2.md` on the existing portal palette and real data.
+  - **Navigation:** the admin sidebar is replaced by a sticky top navigation (Dashboard · Deals · Tasks · Calendar · Clients · Payments, with count badges). The Inbox, Settings gear and an initial menu (Website stats, Sign out) sit on the right, and the tabs swipe sideways on phones.
+  - **Dashboard:** greeting header with + Deal / + Event, then Pipeline / Booked / Upcoming boxes and brand cards that filter the board. The pipeline now has 4 stages (Lead → Quoting → Sent → Signed); delivered and wrapped deals leave the board. Tiles are all the same height, columns show 5 tiles and then scroll, and dates use short forms ("Feb 6", "Mar ’27", "Spr ’27", "TBD"). The "This week" section has two panels: Due this week and Client payments · 60 days.
+  - **Calendar:** new minimal `/admin/calendar` agenda.
+  - **Removed:** the v1 dashboard helpers (`pipelineStats`, `brandTiles`, `pipelineColumns`, `needsAttention`, `BRAND_TAGLINE`, `DealCard`) and their CSS.
+  - **Tests:** new `tests/unit/portal-dashboard.test.ts`; `verify-portal-admin` updated for the new markup.
+
 - **External link check can't fail a deploy over an outside site's hiccup (owner, 2026-12-07).** `scripts/verify-routes.sh` now retries an outside link that looks dead (DNS/connection failure, 404/410, 5xx) twice, 3s apart; if it still fails it prints `WARN … (outside site; not failing the build)` instead of failing. Links to `lupfr.com` / `*.lupfr.com` stay strict (first dead answer fails), and the internal route crawl is unchanged. Tunable with `VERIFY_ROUTES_EXTERNAL_RETRIES` / `VERIFY_ROUTES_EXTERNAL_RETRY_DELAY`.
 
 ### Added

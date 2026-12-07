@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }), usePat
 vi.mock("@/app/admin/(authed)/(portal)/actions", () => ({}))
 
 import { ActionButton, ActionForm, AdminFlash, AutoSelect, SheetForm } from "@/components/portal/admin/action-form"
-import { AdminCrumb, AdminNav, adminNavKey } from "@/components/portal/admin/admin-nav"
+import { AdminIconLink, AdminNav, adminNavKey } from "@/components/portal/admin/admin-nav"
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.setAttribute("open", "") }
@@ -26,24 +26,33 @@ describe("admin nav", () => {
     expect(adminNavKey("/todos")).toBe("todos")
     expect(adminNavKey("/admin/clients/abc/payments")).toBe("clients")
     expect(adminNavKey("/admin/inbox")).toBe("messages")
-    expect(adminNavKey("/admin/settings")).toBe("")
+    expect(adminNavKey("/admin/settings")).toBe("settings")
+    expect(adminNavKey("/calendar")).toBe("calendar")
+    expect(adminNavKey("/admin/website")).toBe("")
   })
-  it("renders 6 tabs, crumbs per page", () => {
+  it("renders the 6 top tabs in spec order with count badges (zero hidden), no <nav> element", () => {
     pathname = "/admin/payments"
-    const { rerender } = render(<><AdminNav /><AdminCrumb /></>)
-    expect(screen.getAllByRole("link").filter((a) => a.closest("nav"))).toHaveLength(6)
+    const counts = { deals: 19, tasks: 4, payments: 1, inbox: 0 }
+    const { container, rerender } = render(<AdminNav counts={counts} />)
+    const tabs = screen.getAllByRole("link")
+    expect(tabs.map((a) => a.textContent)).toEqual(["Dashboard", "Deals19", "Tasks4", "Calendar", "Clients", "Payments1"])
     expect(screen.getByRole("link", { current: "page" })).toHaveTextContent("Payments")
-    expect(screen.getByText("Payments", { selector: "b" })).toBeInTheDocument()
+    expect(container.querySelector("nav")).toBeNull()
+    expect(screen.getByRole("navigation", { name: "Portal admin" })).toBeInTheDocument()
+    expect(container.querySelector('[data-admin-nav-count="payments"]')).toHaveClass("bad")
     pathname = "/admin/clients/abc"
-    rerender(<><AdminNav /><AdminCrumb /></>)
-    expect(screen.getByText("Account", { selector: "b" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { current: "page" })).toHaveTextContent("Accounts")
-    pathname = "/admin"
-    rerender(<AdminCrumb />)
-    expect(screen.getByText("Dashboard", { selector: "b" })).toBeInTheDocument()
-    pathname = "/admin/settings"
-    rerender(<AdminCrumb />)
-    expect(screen.getByText("Settings", { selector: "b" })).toBeInTheDocument()
+    rerender(<AdminNav counts={{ ...counts, deals: 0 }} />)
+    expect(screen.getByRole("link", { current: "page" })).toHaveTextContent("Clients")
+    expect(container.querySelector('[data-admin-nav-count="events"]')).toBeNull()
+    rerender(<AdminNav counts={null} />)
+    expect(container.querySelectorAll("[data-admin-nav-count]")).toHaveLength(0)
+  })
+  it("icon links light up on their page and carry a badge in the label", () => {
+    pathname = "/admin/inbox"
+    render(<><AdminIconLink navKey="messages" href="/admin/inbox" label="Inbox" badge={2}>i</AdminIconLink>
+      <AdminIconLink navKey="settings" href="/admin/settings" label="Settings">s</AdminIconLink></>)
+    expect(screen.getByRole("link", { name: "Inbox (2)" })).toHaveClass("on")
+    expect(screen.getByRole("link", { name: "Settings" })).not.toHaveClass("on")
   })
 })
 

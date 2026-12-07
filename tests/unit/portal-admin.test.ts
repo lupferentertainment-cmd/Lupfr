@@ -11,8 +11,7 @@ import {
   parseEmail, parseRequestStatus, parseStage, parseStepIndex, parseTodoOwner, requiredText,
 } from "@/lib/portal/admin/input"
 import {
-  brandTiles, clientName, clientPhasePreview, inboxThreads, isProspect, matchesBrand, needsAttention, parseBrandFilter, parseStageFilter,
-  parseTodoFilter, pipelineColumns, pipelineStats, todoMatches,
+  clientName, clientPhasePreview, inboxThreads, isProspect, matchesBrand, parseBrandFilter, parseStageFilter, parseTodoFilter, todoMatches,
 } from "@/lib/portal/admin/view-model"
 import { auditRow, writeAudit } from "@/lib/portal/admin/audit"
 import type { AdminEvent } from "@/lib/portal/admin/data"
@@ -134,54 +133,19 @@ const ev = (o: Partial<AdminEvent>): AdminEvent => ({
   guests: null, brief: null, addons: [], steps: Array(8).fill("todo"), contract_status: "draft", signed_at: null, signed_contract_path: null,
   created_at: "", updated_at: "", private: null, ...o,
 })
-const priv = (value: number | null) => ({ value, value_note: null, contact: null, owner: null, status: null, next_action: null })
 
-describe("admin dashboard view-model", () => {
-  const events = [
-    ev({ id: "1", sales_stage: "qualify", private: priv(null), brand: "SEA//SIDE" }),
-    ev({ id: "2", sales_stage: "scoping", private: priv(5000), date: "2027-01-01" }),
-    ev({ id: "3", sales_stage: "booked", private: priv(9000), brand: "SEA//SIDE", date: "2026-12-20" }),
-    ev({ id: "4", sales_stage: "wrapped", private: priv(1000), brand: "SEA//SIDE" }),
-  ]
-  it("keeps booked revenue and prospective budgets separate; blank budgets stay blank", () => {
-    // Collected / outstanding come from event_payment_summary rows (cents) → dollars.
-    const s = pipelineStats(events, [{ total_paid_cents: 30000, balance_cents: 70000 }, { total_paid_cents: 5050, balance_cents: 0 }])
-    expect(s).toMatchObject({ active: 3, prospective: 5000, prospectCount: 2, noBudget: 1, booked: 10000, bookedCount: 2, collected: 350.5, outstanding: 700 })
+describe("admin view-model", () => {
+  it("prospects and filters", () => {
     expect(isProspect("discovery")).toBe(true)
     expect(isProspect("booked")).toBe(false)
-  })
-  it("brand tiles count active deals; columns filter by brand / TBD and sort by date", () => {
-    expect(brandTiles(events).find((t) => t.brand === "SEA//SIDE")).toEqual({ brand: "SEA//SIDE", count: 2, total: 9000 })
-    const cols = pipelineColumns(events, null)
-    expect(cols.map((c) => c.events.length)).toEqual([1, 0, 1, 1, 1])
-    expect(pipelineColumns(events, "tbd").find((c) => c.stage === "scoping")?.events.map((e) => e.id)).toEqual(["2"])
-    expect(pipelineColumns(events, "SEA//SIDE").find((c) => c.stage === "scoping")?.events).toEqual([])
     expect(matchesBrand({ brand: null }, null)).toBe(true)
+    expect(matchesBrand({ brand: null }, "tbd")).toBe(true)
+    expect(matchesBrand(ev({ brand: "SEA//SIDE" }), "OUT//SIDE")).toBe(false)
     expect(parseBrandFilter("tbd")).toBe("tbd")
     expect(parseBrandFilter("HIGH//RISE")).toBe("HIGH//RISE")
     expect(parseBrandFilter(["x"])).toBeNull()
     expect(parseStageFilter("wrapped")).toBe("wrapped")
     expect(parseStageFilter("nope")).toBeNull()
-  })
-  it("needs attention: LUPFR to-dos, open installments, unanswered client messages", () => {
-    const items = needsAttention(
-      [
-        { owner: "lupfr", done: false, title: "Chase venue", due: "2026-12-10", client_id: "a" },
-        { owner: "lupfr", done: true, title: "done", due: null, client_id: "a" },
-        { owner: "client", done: false, title: "client's", due: null, client_id: "a" },
-      ],
-      [
-        { status: "invoiced", label: "Deposit", amount_cents: 300000, due_date: "2026-12-05", client_id: "b" },
-        { status: "paid", label: "x", amount_cents: 100, due_date: null, client_id: "b" },
-        { status: "void", label: "y", amount_cents: 100, due_date: null, client_id: "b" },
-      ],
-      [
-        { client_id: "a", author_role: "lupfr", text: "hi", created_at: "2026-12-01T00:00:00Z" },
-        { client_id: "b", author_role: "client", text: "question?", created_at: "2026-12-02T00:00:00Z" },
-      ],
-    )
-    expect(items.map((i) => i.kind)).toEqual(["Reply", "Payment", "To-do"])
-    expect(items[1].text).toBe("Deposit · $3,000")
   })
   it("inbox threads: latest first, reply needed when the client spoke last", () => {
     const t = inboxThreads([

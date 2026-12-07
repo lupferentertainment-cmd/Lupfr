@@ -64,8 +64,9 @@ describe("accounts: static guards", () => {
     expect(sql).not.toMatch(/^\s*(grant|revoke)\b/im)
     expect(sql).not.toMatch(/^\s*drop\b/im)
   })
-  it("admin labels say Accounts; invite and resend are admin actions behind admin()", () => {
-    expect(read("components/portal/admin/admin-nav.tsx")).toContain('label: "Accounts"')
+  it("nav tab says Clients (PORTAL_DESIGN_V2), the page says Accounts; invite and resend are admin actions behind admin()", () => {
+    expect(read("components/portal/admin/admin-nav.tsx")).toContain('href: "/admin/clients", label: "Clients"')
+    expect(read("app/admin/(authed)/(portal)/clients/page.tsx")).toMatch(/Accounts/)
     const actions = read("app/admin/(authed)/(portal)/actions.ts")
     for (const name of ["resendMemberAction", "setBillingEmailAction"]) {
       const body = actions.slice(actions.indexOf(`export async function ${name}`))
