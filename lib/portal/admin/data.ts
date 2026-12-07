@@ -2,9 +2,9 @@ import { cache } from "react"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { getPortalAdminClient } from "@/lib/portal/supabase/admin"
 import { memberStatus, resolveBillTo, type MemberStatus } from "@/lib/portal/admin/accounts"
-import type {
-  ClientRow, DocumentRow, EventPrivateRow, EventRow, MessageRow, PaymentInstallmentRow, PaymentSummaryRow, ServiceRequestRow,
-  ServiceRow, TodoRow,
+import {
+  normalizeStage, type AdminThreadReadRow, type ClientRow, type DocumentRow, type EventPrivateRow, type EventRow, type MessageRow,
+  type PaymentInstallmentRow, type PaymentSummaryRow, type ServiceRequestRow, type ServiceRow, type TodoRow,
 } from "@/lib/portal/types"
 
 /**
@@ -28,12 +28,18 @@ function must<T>(res: { data: unknown; error: { message: string } | null }, what
   return (res.data ?? []) as T
 }
 
-const PRIVATE_EMBED = "event_private(value, value_note, contact, owner, status, next_action)"
+const PRIVATE_EMBED = "event_private(value, value_note, contact, owner, status, next_action, archived_at)"
 
-function normalizeEvent(row: EventRow & { event_private?: EventPrivateFields | EventPrivateFields[] | null }): AdminEvent {
+/** Stage normalized to Lead/Quoting/Sent/Signed here, so pre-0010 rows look the same as converted ones. */
+function normalizeEvent(row: Omit<EventRow, "sales_stage"> & { sales_stage: string; event_private?: EventPrivateFields | EventPrivateFields[] | null }): AdminEvent {
   const { event_private: p, ...event } = row
   const priv = Array.isArray(p) ? (p[0] ?? null) : (p ?? null)
-  return { ...event, private: priv ? { ...priv, value: priv.value == null ? null : Number(priv.value) } : null }
+  const value = priv?.value == null ? null : Number(priv.value)
+  return {
+    ...event,
+    sales_stage: normalizeStage(event.sales_stage, value, event.contract_status),
+    private: priv ? { ...priv, value, archived_at: priv.archived_at ?? null } : null,
+  }
 }
 
 export const loadAdminClients = cache(async () =>
@@ -47,7 +53,8 @@ export const loadAdminClient = cache(async (id: string) => {
 export const loadAdminEvents = cache(async (clientId?: string) => {
   let q = adminDb().from("events").select(`*, ${PRIVATE_EMBED}`).order("date", { ascending: true, nullsFirst: false })
   if (clientId) q = q.eq("client_id", clientId)
-  return must<(EventRow & { event_private?: EventPrivateFields | null })[]>(await q, "events").map(normalizeEvent)
+  return must<(Omit<EventRow, "sales_stage"> & { sales_stage: string; event_private?: EventPrivateFields | null })[]>(await q, "events")
+    .map(normalizeEvent)
 })
 
 export const loadAdminTodos = cache(async (clientId?: string) => {
@@ -88,6 +95,12 @@ export const loadAdminMessages = cache(async (clientId?: string) => {
   let q = adminDb().from("messages").select("*").order("created_at")
   if (clientId) q = q.eq("client_id", clientId)
   return must<MessageRow[]>(await q, "messages")
+})
+
+/** client_id → when the admin last opened that conversation (0009). */
+export const loadThreadReads = cache(async (): Promise<Map<string, string>> => {
+  const rows = must<AdminThreadReadRow[]>(await adminDb().from("admin_thread_reads").select("client_id, last_read_at"), "thread reads")
+  return new Map(rows.map((r) => [r.client_id, r.last_read_at]))
 })
 
 export const loadAdminDocuments = cache(async (clientId: string) =>

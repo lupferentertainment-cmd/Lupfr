@@ -1,13 +1,13 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import type { CSSProperties } from "react"
 import { ActionButton, SheetForm } from "@/components/portal/admin/action-form"
 import { SectionHead } from "@/components/portal/admin/admin-shell"
 import { EventFields, clientHref } from "@/components/portal/admin/parts"
+import { PipelineBoard, type BoardCol } from "@/components/portal/admin/pipeline-board"
 import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { createEventAction, toggleTodoAdminAction } from "./actions"
 import {
-  brandCards, boardColumns, clientPaymentsDue, dashboardKpis, dueThisWeek, firstName, greetingParts, isSoon, shortWhen, split,
+  brandCards, boardColumns, clientPaymentsDue, dashboardKpis, dueThisWeek, firstName, greetingParts, isSoon, isStale, shortWhen, split,
   tileStatus, upcomingEvents,
 } from "@/lib/portal/admin/dashboard"
 import {
@@ -43,6 +43,16 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   const pay = clientPaymentsDue(installments, today)
   const nameOf = (id: string) => clientName(clients, id)
   const brandHref = (b: string) => (brand === b ? "/admin" : `/admin?brand=${encodeURIComponent(b)}`)
+  const board: BoardCol[] = columns.map((col) => ({
+    stage: col.stage,
+    label: col.label,
+    tiles: col.deals.map((e) => ({
+      id: e.id, stage: col.stage, href: clientHref(e.client_id, "events", e.id), brand: e.brand,
+      when: shortWhen(e, today), hot: isSoon(e.date, today), stale: isStale(e, today),
+      client: nameOf(e.client_id), name: e.name, value: e.private?.value ?? null,
+      status: tileStatus(e, col.stage, today, summaries.get(e.id)),
+    })),
+  }))
 
   return (
     <>
@@ -55,8 +65,8 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           <SheetForm label="+ Deal" title="New deal" action={createEventAction} testId="new-deal" buttonClass="btn">
             <EventFields clients={clients} />
           </SheetForm>
-          <SheetForm label="+ Event" title="New event (booked)" action={createEventAction} testId="new-event" buttonClass="btn pri">
-            <EventFields clients={clients} defaultStage="booked" />
+          <SheetForm label="+ Event" title="New event (signed)" action={createEventAction} testId="new-event" buttonClass="btn pri">
+            <EventFields clients={clients} defaultStage="signed" />
           </SheetForm>
         </div>
       </div>
@@ -114,40 +124,8 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
         <SectionHead label={`(02) Pipeline${brand ? ` · ${brand === "tbd" ? "Brand TBD" : brand}` : ""}`}>
           {brand ? <Link className="btn sm" href="/admin" scroll={false}>Show all brands</Link> : null}
         </SectionHead>
-        <div className="board" data-admin-board>
-          {columns.map((col, i) => (
-            <div className="bcol" key={col.stage} data-admin-col={col.stage}>
-              <div className="bch">
-                <div className="r1">
-                  <span className="nm"><span className="ix">0{i + 1}</span>{col.label}</span>
-                  <span className="cnt">{col.deals.length} deal{col.deals.length === 1 ? "" : "s"}</span>
-                </div>
-                <div className={`tot${col.total ? "" : " zero"}`}>{money(col.total)}</div>
-              </div>
-              <div className="blist">
-                {col.deals.length ? col.deals.map((e) => {
-                  const st = tileStatus(e, col.stage, summaries.get(e.id))
-                  const v = e.private?.value
-                  return (
-                    <Link key={e.id} className="tile" href={clientHref(e.client_id, "events", e.id)} data-admin-deal={e.id}
-                      style={{ ...brandVars(e.brand), "--bl": e.brand ? "var(--bc)" : "var(--gold)" } as CSSProperties}>
-                      <span className="tt">
-                        <BrandMark brand={e.brand} size="12px" />
-                        <span className={`wd${isSoon(e.date, today) ? " hot" : ""}`}>{shortWhen(e, today)}</span>
-                      </span>
-                      <b>{nameOf(e.client_id)}</b>
-                      <small>{e.name}</small>
-                      <span className="tr">
-                        <span className={`tv${v ? "" : " none"}`}>{v ? money(v) : "TBD"}</span>
-                        <span className={`tag ${st.tone}`}>{st.label}</span>
-                      </span>
-                    </Link>
-                  )
-                }) : <span className="bempty">No deals</span>}
-              </div>
-            </div>
-          ))}
-        </div>
+        <PipelineBoard columns={board} />
+        <p className="note" style={{ margin: "10px 0 0" }}>Drag a deal to another column, or use its ⋯ menu, to change its stage.</p>
       </section>
 
       <section className="dsec">

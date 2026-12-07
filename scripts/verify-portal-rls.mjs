@@ -63,7 +63,7 @@ async function makeFixture(label) {
   const [client] = must(await admin.from("clients").insert({ name: `${tag} ${label}`, type: "RLS test" }).select(), "insert client")
   created.clients.push(client.id)
   const [event] = must(
-    await admin.from("events").insert({ client_id: client.id, name: `${label} event`, sales_stage: "booked" }).select(),
+    await admin.from("events").insert({ client_id: client.id, name: `${label} event`, sales_stage: "signed" }).select(),
     "insert event"
   )
   must(await admin.from("event_private").insert({ event_id: event.id, value: 12345, status: `${SECRET} status`, contact: `${SECRET} contact` }), "insert event_private")
@@ -172,8 +172,10 @@ async function assertClientView(name, sb, me, other, userId) {
   const cev = await rows(sb, "client_events")
   check(`${name}: client_events = own event`, cev.length === 1 && cev[0].id === me.event.id && cev[0].client_id === own, `${cev.length}`)
   check(`${name}: client_events has no sales_stage/addons`, cev.every((e) => !("sales_stage" in e) && !("addons" in e)))
+  const threadReads = await sb.from("admin_thread_reads").select("client_id").limit(1)
+  check(`${name}: admin_thread_reads (admin inbox state) unreachable`, Boolean(threadReads.error) || threadReads.data.length === 0)
   check(`${name}: client_events phase is client-facing`, cev.every((e) => ["Planning", "Confirmed", "Event week", "Wrapped"].includes(e.phase)), cev.map((e) => e.phase).join(","))
-  check(`${name}: booked event shows as Confirmed`, cev[0]?.phase === "Confirmed", cev[0]?.phase)
+  check(`${name}: signed event shows as Confirmed`, cev[0]?.phase === "Confirmed", cev[0]?.phase)
   check(`${name}: client_events no secret`, !leaks(cev))
 
   for (const table of ["payments", "messages", "documents"]) {
@@ -275,7 +277,9 @@ async function assertClientView(name, sb, me, other, userId) {
   const writes = [
     sb.from("messages").insert({ client_id: own, author_role: "lupfr", text: "spoof" }),
     sb.from("clients").update({ name: "pwned" }).eq("id", own).select(),
-    sb.from("events").update({ sales_stage: "wrapped" }).eq("client_id", own).select(),
+    sb.from("events").update({ sales_stage: "lead" }).eq("client_id", own).select(),
+    sb.from("admin_thread_reads").upsert({ client_id: own, last_read_at: new Date().toISOString() }).select(),
+    sb.from("event_private").update({ archived_at: new Date().toISOString() }).eq("event_id", me.event.id).select(),
     sb.from("payments").update({ paid: true }).eq("client_id", own).select(),
     sb.from("profiles").update({ role: "admin" }).eq("id", userId).select(),
     sb.from("client_members").insert({ client_id: theirs, user_id: userId }),

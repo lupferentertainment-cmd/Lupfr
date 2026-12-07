@@ -7,8 +7,25 @@
 export const PORTAL_BRANDS = ["SEA//SIDE", "IN//SIDE", "OUT//SIDE", "SKI//SIDE", "HIGH//RISE"] as const
 export type PortalBrand = (typeof PORTAL_BRANDS)[number]
 
-export const SALES_STAGES = ["qualify", "discovery", "scoping", "booked", "wrapped"] as const
+/** Admin-only sales stages (owner, 2026-12-07; migrations 0009/0010). Clients never see these. */
+export const SALES_STAGES = ["lead", "quoting", "sent", "signed"] as const
 export type SalesStage = (typeof SALES_STAGES)[number]
+/** Pre-0010 values still in the database until the promote-time conversion; mapped by `normalizeStage`. */
+export const LEGACY_SALES_STAGES = ["qualify", "discovery", "scoping", "booked", "wrapped"] as const
+export type LegacySalesStage = (typeof LEGACY_SALES_STAGES)[number]
+
+/**
+ * Old or new stored value → one of the four stages. Same mapping as migration 0010 (Discovery splits on whether
+ * the deal has a value; a prospect whose contract is already marked sent counts as Sent). Unknown → lead.
+ */
+export function normalizeStage(raw: string, value: number | null | undefined, contractStatus?: string | null): SalesStage {
+  if ((SALES_STAGES as readonly string[]).includes(raw)) return raw as SalesStage
+  if (raw === "booked" || raw === "wrapped") return "signed"
+  if (contractStatus === "sent" || contractStatus === "signed") return "sent"
+  if (raw === "scoping") return "quoting"
+  if (raw === "discovery") return (value ?? 0) > 0 ? "quoting" : "lead"
+  return "lead"
+}
 
 /** Planning steps in display order; `events.steps[i]` is the status of PLANNING_STEPS[i]. */
 export const PLANNING_STEPS = [
@@ -79,8 +96,13 @@ export type EventPrivateRow = {
   owner: string | null
   status: string | null
   next_action: string | null
+  /** 0009: "Archive (lost)". Off the board, still in the Deals list. Not a stage. */
+  archived_at: string | null
   updated_at: string
 }
+
+/** 0009, admin-only: when the admin last opened a client's conversation (Inbox unread state). */
+export type AdminThreadReadRow = { client_id: string; last_read_at: string }
 
 /** Admin-only base table (`title` is internal for owner='lupfr'). */
 export type TodoRow = {

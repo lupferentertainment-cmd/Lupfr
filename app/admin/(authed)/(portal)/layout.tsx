@@ -3,15 +3,17 @@ import "../../../client/portal.css"
 import { AdminShell } from "@/components/portal/admin/admin-shell"
 import { requireAdminSession } from "@/lib/admin-auth"
 import { navCounts, type NavCounts } from "@/lib/portal/admin/dashboard"
-import { loadAdminEvents, loadAdminInstallments, loadAdminMessages, loadAdminTodos } from "@/lib/portal/admin/data"
+import { loadAdminEvents, loadAdminInstallments, loadAdminMessages, loadAdminTodos, loadThreadReads } from "@/lib/portal/admin/data"
 import { getPortalAdminClient } from "@/lib/portal/supabase/admin"
 import { todayInPortalTz } from "@/lib/portal/view-model"
 
 /** Nav badges. Same cached loaders the pages use; a failed read only hides the badges (the page shows the error). */
 async function loadCounts(): Promise<NavCounts | null> {
   try {
-    const [events, todos, installments, messages] = await Promise.all([loadAdminEvents(), loadAdminTodos(), loadAdminInstallments(), loadAdminMessages()])
-    return navCounts({ events, todos, installments, messages }, todayInPortalTz())
+    const [events, todos, installments, messages, reads] = await Promise.all([
+      loadAdminEvents(), loadAdminTodos(), loadAdminInstallments(), loadAdminMessages(), loadThreadReads(),
+    ])
+    return navCounts({ events, todos, installments, messages, reads }, todayInPortalTz())
   } catch (err) {
     console.error(`[portal admin] nav counts: ${err instanceof Error ? err.message : String(err)}`)
     return null

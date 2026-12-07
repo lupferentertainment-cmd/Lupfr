@@ -149,7 +149,29 @@ describe("portal pages never read admin-only data (static)", () => {
   })
   it("client-facing copy avoids sales-stage words", () => {
     for (const f of ["app/client/(authed)/page.tsx", "app/client/(authed)/events/page.tsx"]) {
-      expect(read(f), f).not.toMatch(/\b(booked|qualify|discovery|scoping)\b/i)
+      expect(read(f), f).not.toMatch(/\b(booked|qualify|discovery|scoping|quoting)\b/i)
+    }
+  })
+  /**
+   * "Signed" and "Sent" are ordinary client words (contracts), so a word ban can't catch a stage leak. Structural
+   * guard instead (owner, 2026-12-07): no client page, client component or client data loader touches the stage
+   * column, the admin stage helpers, or admin markup. verify-portal-rls checks the DB side (client_events has no
+   * sales_stage); verify-portal-pages checks rendered HTML for "Quoting" and the raw values.
+   */
+  it("client code never touches sales stages or admin code", () => {
+    const walk = (dir: string): string[] => fs.readdirSync(path.join(rootDir, dir), { withFileTypes: true }).flatMap((d) =>
+      d.isDirectory() ? walk(`${dir}/${d.name}`) : /\.(tsx?|mjs)$/.test(d.name) ? [`${dir}/${d.name}`] : [])
+    const files = [
+      ...walk("app/client"),
+      ...walk("components/portal").filter((f) => !f.startsWith("components/portal/admin/")),
+      "lib/portal/data.ts", "lib/portal/view-model.ts",
+    ]
+    expect(files.length).toBeGreaterThan(20)
+    for (const f of files) {
+      const src = read(f)
+      expect(src, f).not.toMatch(/lib\/portal\/admin\/|components\/portal\/admin\//)
+      expect(src, f).not.toMatch(/\b(sales_stage|STAGE_LABEL|SALES_STAGES|LEGACY_SALES_STAGES|normalizeStage|PROSPECT_STAGES)\b/)
+      expect(src, f).not.toMatch(/data-admin-/)
     }
   })
 })

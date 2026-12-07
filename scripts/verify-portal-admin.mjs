@@ -101,6 +101,7 @@ const NEVER = [
   ["qualify", "sales stage"], ["Qualifying", "sales stage label"], ["discovery", "sales stage"], ["Discovery", "sales stage label"],
   ["scoping", "sales stage"], ["Scoping", "sales stage label"], ["booked", "sales stage"], ["Booked", "sales stage label"],
   ["wrapped", "sales stage (raw)"], ["sales_stage", "column name"], ["event_private", "table name"], ["next_action", "column name"],
+  ["quoting", "sales stage"], ["Quoting", "sales stage label"], ["archived_at", "column name"],
   ["value_note", "column name"], ["Client sees:", "admin preview label"],
 ]
 
@@ -258,7 +259,7 @@ try {
   await page.goto(`${BASE}/admin/clients/${clientId}/events`)
   await sheet(page, "new-event", async (f) => {
     await f.locator('input[name="name"]').fill("Riverside Launch Night")
-    await f.locator('select[name="sales_stage"]').selectOption("booked")
+    await f.locator('select[name="sales_stage"]').selectOption("signed")
     await f.locator('select[name="brand"]').selectOption("OUT//SIDE")
     await f.locator('input[name="date"]').fill(day(45))
     await f.locator('input[name="value"]').fill(`$${DEAL}`)
@@ -277,9 +278,9 @@ try {
   const eventId = new URL(page.url()).searchParams.get("event")
   const ev = must(await admin.from("events").select("sales_stage, brand, date, venue").eq("id", eventId).single(), "event")
   const priv = must(await admin.from("event_private").select("value, next_action").eq("event_id", eventId).single(), "event_private")
-  check("event created with stage/brand/date/venue", ev.sales_stage === "booked" && ev.brand === "OUT//SIDE" && ev.date === day(45) && ev.venue === "Pier 70 Warehouse")
+  check("event created with stage/brand/date/venue", ev.sales_stage === "signed" && ev.brand === "OUT//SIDE" && ev.date === day(45) && ev.venue === "Pier 70 Warehouse")
   check("deal value + notes saved to event_private", Number(priv.value) === Number(DEAL) && priv.next_action === `${SECRET} next action`)
-  check("admin sees stage + client phase preview", (await page.locator("[data-admin-stage-pill]").innerText()).toUpperCase() === "BOOKED" && /CONFIRMED/i.test(await page.locator("[data-admin-client-phase]").innerText()))
+  check("admin sees stage + client phase preview", (await page.locator("[data-admin-stage-pill]").innerText()).toUpperCase() === "SIGNED" && /CONFIRMED/i.test(await page.locator("[data-admin-client-phase]").innerText()))
   check("admin sees deal value", (await page.locator("[data-admin-value]").innerText()).includes("98,765.43"))
 
   await page.locator('[data-admin-action="step-0"]').click()
@@ -291,9 +292,13 @@ try {
   const steps = must(await admin.from("events").select("steps").eq("id", eventId).single(), "steps").steps
   check("tap steps cycles statuses independently", steps[0] === "doing" && steps[1] === "done" && steps[2] === "todo", steps.join(","))
 
-  await sheet(page, "edit-event", async (f) => { await f.locator('select[name="sales_stage"]').selectOption("discovery") })
-  check("edit: discovery → client sees Planning", /PLANNING/i.test(await page.locator("[data-admin-client-phase]").innerText()))
-  await sheet(page, "edit-event", async (f) => { await f.locator('select[name="sales_stage"]').selectOption("booked") })
+  await sheet(page, "edit-event", async (f) => {
+    const opts = await f.locator('select[name="sales_stage"] option').allInnerTexts()
+    check("stage dropdown = Lead / Quoting / Sent / Signed", opts.join(",") === "Lead,Quoting,Sent,Signed", opts.join(","))
+    await f.locator('select[name="sales_stage"]').selectOption("quoting")
+  })
+  check("edit: quoting → client sees Planning", /PLANNING/i.test(await page.locator("[data-admin-client-phase]").innerText()))
+  await sheet(page, "edit-event", async (f) => { await f.locator('select[name="sales_stage"]').selectOption("signed") })
   check("edit keeps deal notes", must(await admin.from("event_private").select("owner").eq("event_id", eventId).single(), "p").owner === `${SECRET} owner`)
 
   must(await admin.from("service_requests").insert({ event_id: eventId, service_id: services[0].id, tier: "elevated", requested_by: existing.id }), "seed request")
@@ -397,11 +402,58 @@ try {
   // ---------------------------------------------------------------- 7. dashboard, inbox, settings
   await page.goto(`${BASE}/admin`)
   await settle(page)
-  check("dashboard: booked deal tile in the Signed column", (await page.locator(`[data-admin-col="signed"] [data-admin-deal="${eventId}"]`).count()) === 1)
+  check("dashboard: signed deal tile in the Signed column", (await page.locator(`[data-admin-col="signed"] [data-admin-deal="${eventId}"]`).count()) === 1)
   check("dashboard: Tasks tab counts the open LUPFR to-dos", Number(await page.locator('[data-admin-nav-count="todos"]').innerText().catch(() => "0")) >= 2)
-  await page.goto(`${BASE}/admin/inbox`)
-  check("inbox: reply needed for this client", (await page.locator(`[data-admin-thread="${clientId}"]`).innerText()).toUpperCase().includes("REPLY NEEDED"))
-  await page.goto(`${BASE}/admin/events?stage=booked&brand=OUT%2F%2FSIDE`)
+  // Stage menu (keyboard alternative to drag): move to Quoting, saved + audited, then Undo puts it back.
+  const stageOf = async () => must(await admin.from("events").select("sales_stage").eq("id", eventId).single(), "stage").sales_stage
+  await page.locator(`[data-admin-tile-menu="${eventId}"]`).click()
+  await page.locator('dialog[open] [data-admin-move="quoting"]').click()
+  await page.locator(`[data-admin-col="quoting"] [data-admin-deal="${eventId}"]`).waitFor({ timeout: 15000 })
+  await page.locator("[data-admin-undo]").waitFor({ timeout: 15000 })
+  check("stage menu: moved to Quoting (saved)", (await stageOf()) === "quoting")
+  const stageAudit = must(await admin.from("audit_log").select("before, after").eq("row_id", eventId).eq("table_name", "events").order("created_at", { ascending: false }).limit(1), "audit")
+  check("stage change audited", stageAudit[0]?.before?.sales_stage === "signed" && stageAudit[0]?.after?.sales_stage === "quoting")
+  await page.locator("[data-admin-undo]").click()
+  await page.locator(`[data-admin-col="signed"] [data-admin-deal="${eventId}"]`).waitFor({ timeout: 15000 })
+  await page.waitForTimeout(1500)
+  check("undo: back to Signed", (await stageOf()) === "signed")
+  // Drag and drop between columns.
+  await page.locator(`[data-admin-deal="${eventId}"] .tlink`).dragTo(page.locator('[data-admin-col="sent"]'))
+  await page.waitForTimeout(2000)
+  check("drag to Sent column saves the stage", (await stageOf()) === "sent")
+  await page.locator(`[data-admin-tile-menu="${eventId}"]`).click()
+  await page.locator('dialog[open] [data-admin-move="signed"]').click()
+  await page.waitForTimeout(2000)
+  // Archive (lost): off the board, still in Deals → Archived, restorable.
+  await page.goto(`${BASE}/admin`)
+  await settle(page)
+  await page.locator(`[data-admin-tile-menu="${eventId}"]`).click()
+  await page.locator("dialog[open] [data-admin-archive]").click()
+  await page.waitForTimeout(2000)
+  check("archive: saved", Boolean(must(await admin.from("event_private").select("archived_at").eq("event_id", eventId).single(), "arch").archived_at))
+  await page.goto(`${BASE}/admin`)
+  check("archive: off the board", (await page.locator(`[data-admin-deal="${eventId}"]`).count()) === 0)
+  await page.goto(`${BASE}/admin/events?stage=archived`)
+  check("archive: listed under Deals → Archived", (await page.locator(`[data-admin-stage="archived"] [data-admin-event="${eventId}"]`).count()) === 1)
+  await page.locator(`[data-admin-event="${eventId}"] [data-admin-action="restore-deal"]`).click()
+  await page.waitForTimeout(2000)
+  check("restore: back on the board", !must(await admin.from("event_private").select("archived_at").eq("event_id", eventId).single(), "arch").archived_at)
+
+  await page.goto(`${BASE}/admin/inbox?f=unread`)
+  const row = page.locator(`[data-admin-thread="${clientId}"]`)
+  check("inbox: unread conversation listed, bold", (await row.count()) === 1 && (await row.getAttribute("data-unread")) === "true")
+  check("inbox: row shows client name + preview", (await row.innerText()).includes(`photo booth? ${tag}`))
+  await page.goto(`${BASE}/admin/inbox?q=${encodeURIComponent("photo booth")}`)
+  check("inbox: search finds the message", (await page.locator(`[data-admin-thread="${clientId}"]`).count()) === 1)
+  await page.goto(`${BASE}/admin/inbox?q=${encodeURIComponent(`no-such-text-${tag}`)}`)
+  check("inbox: search with no match", (await page.locator("[data-admin-thread]").count()) === 0)
+  await page.goto(`${BASE}/admin/inbox/${clientId}`)
+  await page.locator("[data-admin-messages]", { hasText: "photo booth" }).waitFor()
+  await page.waitForTimeout(1500)
+  check("thread: opening marks it read", Boolean(must(await admin.from("admin_thread_reads").select("last_read_at").eq("client_id", clientId), "reads")[0]))
+  await page.goto(`${BASE}/admin/inbox?f=unread`)
+  check("inbox: read thread leaves the Unread filter", (await page.locator(`[data-admin-thread="${clientId}"]`).count()) === 0)
+  await page.goto(`${BASE}/admin/events?stage=signed&brand=OUT%2F%2FSIDE`)
   check("events filter (stage + brand)", (await page.locator(`[data-admin-event="${eventId}"]`).count()) === 1)
   await page.goto(`${BASE}/admin/todos?f=open&by=owner`)
   check("to-dos grouped by owner", (await page.locator(`[data-admin-todo="${clientTodo.id}"]`).count()) === 1)

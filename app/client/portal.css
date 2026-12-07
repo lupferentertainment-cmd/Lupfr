@@ -666,3 +666,44 @@
 .pt[data-admin-portal] .cash .cl{white-space:normal;overflow-wrap:anywhere}
 .pt[data-admin-portal] .flash{bottom:calc(16px + env(safe-area-inset-bottom))}
 }
+/* Phase 1 fixes (2026-12-07): draggable tiles + ⋯ stage menu, stale date, contract row, inbox list */
+.pt[data-admin-portal] .tile{position:relative;padding:0}
+.pt[data-admin-portal] .tile .tlink{flex:1;display:flex;flex-direction:column;min-width:0;padding:9px 11px;color:inherit;text-decoration:none;cursor:grab}
+.pt[data-admin-portal] .tile .tlink:active{cursor:grabbing}
+.pt[data-admin-portal] .tile .tt{padding-right:26px}
+.pt[data-admin-portal] .tile .wd.late{color:#E8907A}
+.pt[data-admin-portal] .bcol.over{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.pt[data-admin-portal] .tmenu{position:absolute;top:3px;right:3px;width:30px;height:30px;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:none;color:var(--mute);cursor:pointer;font-size:16px;line-height:1}
+.pt[data-admin-portal] .tmenu:hover{background:rgba(243,239,230,.08);color:var(--ink)}
+.pt[data-admin-portal] .tmenu:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.pt[data-admin-portal] .tmenu-list .btn{justify-content:flex-start}
+.pt[data-admin-portal] .tmenu-list .arch{color:#E8907A}
+.pt[data-admin-portal] .crow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.pt[data-admin-portal] .crow .ct{display:inline-flex;align-items:center;gap:8px;font-size:15px}
+.pt[data-admin-portal] .crow .ct .lbl{color:var(--gold)}
+.pt[data-admin-portal] .crow .acts{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pt[data-admin-portal] .crow .pg-more{font-size:14px}
+.pt[data-admin-portal] .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.pt[data-admin-portal] .ibox{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.pt[data-admin-portal] .irow{display:grid;grid-template-columns:12px minmax(120px,200px) minmax(0,1fr) auto;align-items:center;gap:12px;min-height:56px;padding:8px 16px;border-top:1px solid var(--line);color:var(--mute);text-decoration:none}
+.pt[data-admin-portal] .irow:first-child{border-top:0}
+.pt[data-admin-portal] .irow:hover{background:rgba(243,239,230,.04)}
+.pt[data-admin-portal] .irow .dot{width:8px;height:8px;border-radius:50%}
+.pt[data-admin-portal] .irow.unread .dot{background:var(--gold)}
+.pt[data-admin-portal] .irow .who,.pt[data-admin-portal] .irow .pv{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pt[data-admin-portal] .irow .who{color:var(--ink)}
+.pt[data-admin-portal] .irow.unread .who,.pt[data-admin-portal] .irow.unread .pv,.pt[data-admin-portal] .irow.unread .tm{font-weight:700;color:var(--ink)}
+.pt[data-admin-portal] .irow .tm{font:400 12px var(--font-mono);white-space:nowrap}
+.pt[data-admin-portal] .ibar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pt[data-admin-portal] .ibar input[type=search]{flex:1;min-width:0;min-height:44px;font-size:16px}
+.pt[data-admin-portal] .ibar form{display:flex;gap:8px;flex:1 1 280px;min-width:min(100%,280px);flex-direction:row;align-items:stretch}
+.pt[data-admin-portal] .ibar form .btn{flex:none;width:auto}
+.pt[data-admin-portal] .crow .acts .btn{display:inline-flex;align-items:center;justify-content:center;min-height:36px;margin:0;line-height:1}
+@media(max-width:760px){
+.pt[data-admin-portal] .irow{grid-template-columns:10px minmax(0,1fr) auto;grid-template-areas:"d w t" "d p p";gap:2px 10px;padding:10px 14px}
+.pt[data-admin-portal] .irow .dot{grid-area:d}
+.pt[data-admin-portal] .irow .who{grid-area:w}
+.pt[data-admin-portal] .irow .pv{grid-area:p}
+.pt[data-admin-portal] .irow .tm{grid-area:t}
+.pt[data-admin-portal] .tmenu{width:36px;height:36px}
+}

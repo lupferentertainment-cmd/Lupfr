@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   ACTIVITY_ACTORS, ADMIN_ONLY_ACTIVITY_TYPES, CLIENT_SAFE_ACTIVITY_TYPES, CONTRACT_STATUSES, INSTALLMENT_STATUSES,
-  PAYMENT_METHODS, PLANNING_STEPS, PORTAL_BRANDS, SALES_STAGES, SERVICE_TIERS,
+  LEGACY_SALES_STAGES, PAYMENT_METHODS, PLANNING_STEPS, PORTAL_BRANDS, SALES_STAGES, SERVICE_TIERS,
 } from "@/lib/portal/types"
 
 const root = path.resolve(__dirname, "../..")
@@ -162,9 +162,24 @@ describe("portal migrations (static guards)", () => {
 
   it("matches the shared constants used by the app", () => {
     for (const brand of PORTAL_BRANDS) expect(schemaSql).toContain(`'${brand}'`)
-    for (const stage of SALES_STAGES) expect(schemaSql).toContain(`'${stage}'`)
     for (const tier of SERVICE_TIERS) expect(schemaSql).toContain(`'${tier}'`)
     expect(PLANNING_STEPS).toHaveLength(8)
+  })
+
+  it("sales stages: 0009 accepts old + new values; held-back 0010 converts and allows only the four (owner, 2026-12-07)", () => {
+    const additive = readSql("0009_stages_additive_archive_inbox.sql")
+    for (const stage of [...SALES_STAGES, ...LEGACY_SALES_STAGES]) expect(additive).toContain(`'${stage}'`)
+    expect(additive).not.toMatch(/\bupdate\s+public\.events\b/i) // additive only: no data rewrite before promote
+    expect(additive).toMatch(/revoke all on public\.admin_thread_reads from public, anon, authenticated/)
+    expect(additive).toMatch(/admin_thread_reads enable row level security/)
+    // 0010 lives in supabase/migrations-pending/ until promote, then moves to supabase/migrations/ (never both).
+    const file = "0010_four_sales_stages.sql"
+    const places = ["supabase/migrations-pending", "supabase/migrations"].filter((d) => existsSync(path.join(root, d, file)))
+    expect(places).toHaveLength(1)
+    const convert = readFileSync(path.join(root, places[0], file), "utf8").replace(/--.*$/gm, "")
+    const check = convert.match(/add constraint events_sales_stage_check check \(sales_stage in \(([^)]*)\)\)/)?.[1] ?? ""
+    expect(check.split(",").map((s) => s.trim().replace(/'/g, ""))).toEqual([...SALES_STAGES])
+    expect(convert).toContain("insert into public.audit_log")
   })
 })
 

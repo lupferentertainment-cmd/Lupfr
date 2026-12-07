@@ -6,6 +6,17 @@ All notable project changes are recorded here.
 
 ### Changed
 
+- **Portal admin v2, phase 1 fixes (owner, 2026-12-07).**
+  - **Sales stages are now Lead · Quoting · Sent · Signed** everywhere in admin (dropdown, Deals filters, badges, account page). Migration `0009` (applied, additive) accepts old and new values. The held-back `supabase/migrations-pending/0010_four_sales_stages.sql` converts the rows at promote time (Qualifying → Lead; Discovery → Lead/Quoting by deal value; Scoping → Quoting; Booked/Wrapped → Signed; prospects with a sent contract → Sent; each change audited). Until then the code maps old values the same way on read.
+  - **Delivered and stale:** a Signed deal leaves the board once its date passes (still counted in Booked and Payments). Lead/Quoting/Sent deals with a passed date stay on the board, with the date in red.
+  - **Archive (lost):** a new action, not a stage (`event_private.archived_at`). It takes the deal off the board and keeps it under Deals → Archived, with Restore.
+  - **Drag and drop on the dashboard board** changes a deal's stage (saved, audited, 8-second Undo). Each tile's ⋯ menu does the same from the keyboard and on phones.
+  - **Contract = one row** on the event page: "Contract · Signed Nov 18, 2026 ✎", with View PDF and Replace PDF. The Signed on field appears only in the upload/replace step and the ✎ date sheet; the Save date row is gone.
+  - **Inbox is a mail-style list:** only conversations with messages, newest first. Unread rows are bold with a gold dot, and each row shows the client name, a preview and the time. Search, an All/Unread filter, and a thread page `/admin/inbox/<client>` with a reply box. New table `admin_thread_reads` holds the read state; the Inbox badge counts unread conversations.
+  - **Client messages are emailed to events@lupfr.com** from the send-only `LUPFR Portal <portal@lupfr.com>` through Resend (the service behind the portal invites), with a link to the thread. A failed email never blocks the message.
+  - **Leak check:** stays strict even though "Signed"/"Sent" are client words. A new unit test forbids client code from touching `sales_stage`, the admin stage helpers or admin markup, and the page scans also ban "Quoting" and `archived_at`.
+  - **Tests:** new `tests/unit/portal-notify.test.ts` and `tests/components/pipeline-board.behavior.test.tsx`; dashboard, admin, schema and verify scripts updated.
+
 - **Portal admin v2, phase 1: top navigation + dashboard (owner, 2026-12-07).** Built from `docs/portal/PORTAL_DESIGN_V2.md` on the existing portal palette and real data.
   - **Navigation:** the admin sidebar is replaced by a sticky top navigation (Dashboard · Deals · Tasks · Calendar · Clients · Payments, with count badges). The Inbox, Settings gear and an initial menu (Website stats, Sign out) sit on the right, and the tabs swipe sideways on phones.
   - **Dashboard:** greeting header with + Deal / + Event, then Pipeline / Booked / Upcoming boxes and brand cards that filter the board. The pipeline now has 4 stages (Lead → Quoting → Sent → Signed); delivered and wrapped deals leave the board. Tiles are all the same height, columns show 5 tiles and then scroll, and dates use short forms ("Feb 6", "Mar ’27", "Spr ’27", "TBD"). The "This week" section has two panels: Due this week and Client payments · 60 days.

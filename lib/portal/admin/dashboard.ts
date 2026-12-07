@@ -15,25 +15,25 @@ export const BOARD_LABEL: Record<BoardStage, string> = { lead: "Lead", quoting: 
 
 export type Tone = "" | "ok" | "warn" | "bad" | "gold"
 
-type Deal = Pick<AdminEvent, "id" | "sales_stage" | "contract_status" | "date" | "private">
+type Deal = Pick<AdminEvent, "id" | "sales_stage" | "date" | "private">
 const value = (e: Pick<AdminEvent, "private">) => e.private?.value ?? 0
-const hasBudget = (e: Pick<AdminEvent, "private">) => value(e) > 0
+const archived = (e: Pick<AdminEvent, "private">) => Boolean(e.private?.archived_at)
 
-/** Delivered (booked, date passed) or wrapped: off the board, still counted in Booked and Payments. */
+/** Delivered: Signed and the event date has passed. Off the board; still counted in Booked and Payments. */
 export const isDelivered = (e: Pick<AdminEvent, "sales_stage" | "date">, today: string) =>
-  e.sales_stage === "wrapped" || (e.sales_stage === "booked" && e.date !== null && e.date < today)
+  e.sales_stage === "signed" && e.date !== null && e.date < today
+
+/** Stale: a Lead / Quoting / Sent deal whose event date has passed. Stays on the board, date shown in red. */
+export const isStale = (e: Pick<AdminEvent, "sales_stage" | "date">, today: string) =>
+  e.sales_stage !== "signed" && e.date !== null && e.date < today
 
 /**
- * Spec mapping: Lead = Qualifying + Discovery with no budget; Quoting = Discovery with a budget + Scoping;
- * Sent = a prospect whose contract (quote) is marked sent; Signed = Booked. Null = not on the board.
+ * The board column is the stored stage (Lead / Quoting / Sent / Signed; legacy rows are normalized on load).
+ * Null = off the board: delivered, or archived as lost (not a stage; the deal stays in the Deals list).
  */
-export function boardStage(e: Pick<Deal, "sales_stage" | "contract_status" | "date" | "private">, today: string): BoardStage | null {
-  if (isDelivered(e, today)) return null
-  if (e.sales_stage === "booked") return "signed"
-  if (e.contract_status === "sent" || e.contract_status === "signed") return "sent"
-  if (e.sales_stage === "qualify") return "lead"
-  if (e.sales_stage === "discovery") return hasBudget(e) ? "quoting" : "lead"
-  return "quoting"
+export function boardStage(e: Pick<Deal, "sales_stage" | "date" | "private">, today: string): BoardStage | null {
+  if (archived(e) || isDelivered(e, today)) return null
+  return e.sales_stage
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -79,15 +79,17 @@ export function nextStepDue(todos: Pick<TodoRow, "event_id" | "done" | "due">[])
 
 type Summary = Pick<PaymentSummaryRow, "total_contracted_cents" | "balance_cents" | "has_overdue" | "installment_count" | "total_paid_cents">
 
-/** The one status tag on a tile. */
-export function tileStatus(e: Pick<AdminEvent, "sales_stage">, stage: BoardStage, summary?: Summary | null): { label: string; tone: Tone } {
+/** The one status tag on a tile. Stale prospects say "Past date"; Signed deals show their payment state. */
+export function tileStatus(e: Pick<AdminEvent, "sales_stage" | "date" | "private">, stage: BoardStage, today: string, summary?: Summary | null): { label: string; tone: Tone } {
+  if (stage !== "signed" && isStale(e, today)) return { label: "Past date", tone: "bad" }
   if (stage === "sent") return { label: "Awaiting", tone: "warn" }
   if (stage === "signed") {
     const b = dealBadge(summary)
     if (!b) return { label: "Booked", tone: "ok" }
     return { label: b.label, tone: b.kind === "overdue" ? "bad" : b.kind === "paid" ? "ok" : "gold" }
   }
-  return { label: STAGE_LABEL[e.sales_stage], tone: "" }
+  if (stage === "lead") return { label: value(e) > 0 ? "Budget set" : "No budget", tone: "" }
+  return { label: STAGE_LABEL[stage], tone: "" }
 }
 
 export type BoardColumn<E> = { stage: BoardStage; label: string; deals: E[]; total: number }
@@ -119,8 +121,8 @@ export function brandCards(events: (Deal & Pick<AdminEvent, "brand">)[], today: 
 }
 
 /**
- * Top row. Pipeline = Quoting + Sent values (Lead has no budget by definition). Booked = value of booked and
- * delivered/wrapped deals. Collected / outstanding come from event_payment_summary (cents → dollars).
+ * Top row. Pipeline = Quoting + Sent values on the board. Booked = value of Signed deals, delivered ones included,
+ * archived ones left out. Collected / outstanding come from event_payment_summary (cents → dollars).
  */
 export function dashboardKpis(events: Deal[], summaries: Iterable<Pick<PaymentSummaryRow, "total_paid_cents" | "balance_cents">>, today: string) {
   let quoting = 0
@@ -136,7 +138,7 @@ export function dashboardKpis(events: Deal[], summaries: Iterable<Pick<PaymentSu
     paid += Number(s.total_paid_cents)
     balance += Number(s.balance_cents)
   }
-  const booked = events.filter((e) => e.sales_stage === "booked" || e.sales_stage === "wrapped").reduce((s, e) => s + value(e), 0)
+  const booked = events.filter((e) => e.sales_stage === "signed" && !archived(e)).reduce((s, e) => s + value(e), 0)
   return { pipeline: quoting + sent, quoting, sent, booked, collected: paid / 100, outstanding: balance / 100 }
 }
 
@@ -148,17 +150,17 @@ export function split(a: number, b: number): [number, number] {
   return [pa, Math.round((100 - pa) * 10) / 10]
 }
 
-/** Next dated events (today or later, not wrapped). Booked ones carry to-do progress; the rest are Tentative. */
-export function upcomingEvents<E extends Pick<AdminEvent, "id" | "date" | "name" | "sales_stage">>(
+/** Next dated events (today or later, not archived). Signed ones carry to-do progress; the rest are Tentative. */
+export function upcomingEvents<E extends Pick<AdminEvent, "id" | "date" | "name" | "sales_stage" | "private">>(
   events: E[], todos: Pick<TodoRow, "event_id" | "done">[], today: string, n = 2,
 ) {
   return events
-    .filter((e) => e.date !== null && e.date >= today && e.sales_stage !== "wrapped")
+    .filter((e) => e.date !== null && e.date >= today && !archived(e))
     .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.name.localeCompare(b.name))
     .slice(0, n)
     .map((event) => {
       const mine = todos.filter((t) => t.event_id === event.id)
-      return { event, tentative: event.sales_stage !== "booked", done: mine.filter((t) => t.done).length, total: mine.length }
+      return { event, tentative: event.sales_stage !== "signed", done: mine.filter((t) => t.done).length, total: mine.length }
     })
 }
 
@@ -203,6 +205,7 @@ export function navCounts(
     todos: Pick<TodoRow, "done" | "owner">[]
     installments: Pick<AdminInstallment, "status" | "due_date" | "invoice_due_date">[]
     messages: Pick<MessageRow, "client_id" | "author_role" | "text" | "created_at">[]
+    reads?: Map<string, string>
   },
   today: string,
 ) {
@@ -210,7 +213,7 @@ export function navCounts(
     deals: data.events.filter((e) => boardStage(e, today) !== null).length,
     tasks: data.todos.filter((t) => !t.done && t.owner === "lupfr").length,
     payments: data.installments.filter((i) => installmentDisplayStatus(i, today) === "overdue").length,
-    inbox: inboxThreads(data.messages).filter((t) => t.replyNeeded).length,
+    inbox: inboxThreads(data.messages, data.reads).filter((t) => t.unread).length,
   }
 }
 export type NavCounts = ReturnType<typeof navCounts>
@@ -218,12 +221,12 @@ export type NavCounts = ReturnType<typeof navCounts>
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 /**
- * Calendar agenda (minimal, phase 1): dated events from the start of this month on, grouped by month, wrapped deals
- * left out. `undated` counts deals without an exact date.
+ * Calendar agenda (minimal, phase 1): dated events from the start of this month on, grouped by month, archived
+ * deals left out. `undated` counts deals without an exact date.
  */
-export function calendarMonths<E extends Pick<AdminEvent, "date" | "name" | "sales_stage">>(events: E[], today: string) {
+export function calendarMonths<E extends Pick<AdminEvent, "date" | "name" | "sales_stage" | "private">>(events: E[], today: string) {
   const from = `${today.slice(0, 7)}-01`
-  const live = events.filter((e) => e.sales_stage !== "wrapped")
+  const live = events.filter((e) => !archived(e))
   const dated = live.filter((e): e is E & { date: string } => e.date !== null && e.date >= from)
     .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))
   const months: { key: string; label: string; events: (E & { date: string })[] }[] = []

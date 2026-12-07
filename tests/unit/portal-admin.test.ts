@@ -11,10 +11,12 @@ import {
   parseEmail, parseRequestStatus, parseStage, parseStepIndex, parseTodoOwner, requiredText,
 } from "@/lib/portal/admin/input"
 import {
-  clientName, clientPhasePreview, inboxThreads, isProspect, matchesBrand, parseBrandFilter, parseStageFilter, parseTodoFilter, todoMatches,
+  STAGE_LABEL, clientName, clientPhasePreview, filterThreads, inboxThreads, inboxTime, isArchived, isProspect, matchesBrand, parseBrandFilter,
+  parseInboxFilter, parseStageFilter, parseTodoFilter, todoMatches,
 } from "@/lib/portal/admin/view-model"
 import { auditRow, writeAudit } from "@/lib/portal/admin/audit"
 import type { AdminEvent } from "@/lib/portal/admin/data"
+import { SALES_STAGES } from "@/lib/portal/types"
 
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), "utf8")
@@ -107,8 +109,8 @@ describe("admin form input", () => {
     expect(parseBrand("OUT//SIDE")).toBe("OUT//SIDE")
     expect(parseBrand("")).toBeNull()
     expect(parseBrand("FAKE//SIDE")).toBeUndefined()
-    expect(parseStage("booked")).toBe("booked")
-    expect(parseStage("Booked")).toBeNull()
+    expect(parseStage("quoting")).toBe("quoting")
+    expect(parseStage("Quoting")).toBeNull()
     expect(parseDocCategory("internal")).toBe("internal")
     expect(parseDocCategory("secret")).toBeNull()
     expect(parseDocStatus("signed")).toBe("signed")
@@ -129,41 +131,69 @@ describe("admin form input", () => {
 
 const ev = (o: Partial<AdminEvent>): AdminEvent => ({
   id: "e", client_id: "c", name: "E", start_time: null, end_time: null, venue: null, address: null, arrival_notes: null, dress_code: null,
-  age_policy: null, ticket_url: null, day_of_contact: null, brand: null, sales_stage: "qualify", date: null, time_note: null, location: null,
+  age_policy: null, ticket_url: null, day_of_contact: null, brand: null, sales_stage: "lead", date: null, time_note: null, location: null,
   guests: null, brief: null, addons: [], steps: Array(8).fill("todo"), contract_status: "draft", signed_at: null, signed_contract_path: null,
   created_at: "", updated_at: "", private: null, ...o,
 })
 
 describe("admin view-model", () => {
-  it("prospects and filters", () => {
-    expect(isProspect("discovery")).toBe(true)
-    expect(isProspect("booked")).toBe(false)
+  it("stages, prospects and filters", () => {
+    expect(SALES_STAGES).toEqual(["lead", "quoting", "sent", "signed"])
+    expect(Object.values(STAGE_LABEL)).toEqual(["Lead", "Quoting", "Sent", "Signed"])
+    expect(isProspect("sent")).toBe(true)
+    expect(isProspect("signed")).toBe(false)
+    expect(isArchived(ev({}))).toBe(false)
+    expect(isArchived(ev({ private: { value: null, value_note: null, contact: null, owner: null, status: null, next_action: null, archived_at: "2026-12-01" } }))).toBe(true)
     expect(matchesBrand({ brand: null }, null)).toBe(true)
     expect(matchesBrand({ brand: null }, "tbd")).toBe(true)
     expect(matchesBrand(ev({ brand: "SEA//SIDE" }), "OUT//SIDE")).toBe(false)
     expect(parseBrandFilter("tbd")).toBe("tbd")
     expect(parseBrandFilter("HIGH//RISE")).toBe("HIGH//RISE")
     expect(parseBrandFilter(["x"])).toBeNull()
-    expect(parseStageFilter("wrapped")).toBe("wrapped")
+    expect(parseStageFilter("quoting")).toBe("quoting")
+    expect(parseStageFilter("archived")).toBe("archived")
+    expect(parseStageFilter("wrapped")).toBeNull()
     expect(parseStageFilter("nope")).toBeNull()
+    expect(parseStage("signed")).toBe("signed")
+    expect(parseStage("booked")).toBeNull()
   })
-  it("inbox threads: latest first, reply needed when the client spoke last", () => {
-    const t = inboxThreads([
-      { client_id: "a", author_role: "client", text: "1", created_at: "2026-12-01T00:00:00Z" },
-      { client_id: "a", author_role: "lupfr", text: "2", created_at: "2026-12-03T00:00:00Z" },
-      { client_id: "b", author_role: "client", text: "3", created_at: "2026-12-02T00:00:00Z" },
-    ])
-    expect(t.map((x) => [x.clientId, x.count, x.replyNeeded])).toEqual([["a", 2, false], ["b", 1, true]])
+  it("inbox threads: only conversations with messages, latest first; unread vs. the admin's last visit", () => {
+    const msgs = [
+      { client_id: "a", author_role: "client" as const, text: "Hello there", created_at: "2026-12-01T00:00:00Z" },
+      { client_id: "a", author_role: "lupfr" as const, text: "2", created_at: "2026-12-03T00:00:00Z" },
+      { client_id: "b", author_role: "client" as const, text: "Invoice question", created_at: "2026-12-02T00:00:00Z" },
+      { client_id: "c", author_role: "lupfr" as const, text: "Welcome!", created_at: "2026-12-04T00:00:00Z" },
+    ]
+    const t = inboxThreads(msgs)
+    expect(t.map((x) => [x.clientId, x.count, x.replyNeeded, x.unread])).toEqual([["c", 1, false, false], ["a", 2, false, true], ["b", 1, true, true]])
+    const read = inboxThreads(msgs, new Map([["a", "2026-12-01T00:00:01Z"], ["b", "2026-12-01T00:00:00Z"]]))
+    expect(read.map((x) => [x.clientId, x.unread])).toEqual([["c", false], ["a", false], ["b", true]])
+    const names: Record<string, string> = { a: "Acme Events", b: "Bay Club", c: "Cove" }
+    const nameOf = (id: string) => names[id]
+    expect(filterThreads(t, msgs, nameOf, "", "unread").map((x) => x.clientId)).toEqual(["a", "b"])
+    expect(filterThreads(t, msgs, nameOf, "bay", "all").map((x) => x.clientId)).toEqual(["b"])
+    expect(filterThreads(t, msgs, nameOf, "HELLO", "all").map((x) => x.clientId)).toEqual(["a"])
+    expect(filterThreads(t, msgs, nameOf, "welcome", "unread")).toEqual([])
+    expect(parseInboxFilter("unread")).toBe("unread")
+    expect(parseInboxFilter(["unread"])).toBe("all")
   })
-  it("client phase preview mirrors migration 0004", () => {
+  it("inbox time: clock today, month/day this year, with year before (Pacific)", () => {
+    const now = new Date("2026-12-07T20:00:00Z")
+    expect(inboxTime("2026-12-07T22:14:00Z", now)).toBe("2:14 PM")
+    expect(inboxTime("2026-12-03T20:00:00Z", now)).toBe("Dec 3")
+    expect(inboxTime("2025-12-03T20:00:00Z", now)).toBe("Dec 3, 2025")
+  })
+  it("client phase preview mirrors client_events.phase (0009/0010)", () => {
     const today = "2026-12-03"
-    expect(clientPhasePreview("wrapped", "2027-06-01", today)).toBe("Wrapped")
-    expect(clientPhasePreview("booked", "2026-12-01", today)).toBe("Wrapped")
-    expect(clientPhasePreview("discovery", "2026-12-10", today)).toBe("Event week")
-    expect(clientPhasePreview("booked", "2027-01-20", today)).toBe("Confirmed")
-    expect(clientPhasePreview("scoping", null, today)).toBe("Planning")
-    const sql = read("supabase/migrations/0004_portal_client_events.sql")
-    for (const phase of ["'Wrapped'", "'Event week'", "'Confirmed'", "'Planning'", "+ 7"]) expect(sql).toContain(phase)
+    expect(clientPhasePreview("signed", "2026-12-01", today)).toBe("Wrapped")
+    expect(clientPhasePreview("quoting", "2026-12-10", today)).toBe("Event week")
+    expect(clientPhasePreview("signed", "2027-01-20", today)).toBe("Confirmed")
+    expect(clientPhasePreview("sent", "2027-01-20", today)).toBe("Planning")
+    expect(clientPhasePreview("lead", null, today)).toBe("Planning")
+    for (const file of ["supabase/migrations/0009_stages_additive_archive_inbox.sql", "supabase/migrations-pending/0010_four_sales_stages.sql"]) {
+      const sql = read(file)
+      for (const phase of ["'Wrapped'", "'Event week'", "'Confirmed'", "'Planning'", "+ 7"]) expect(sql).toContain(phase)
+    }
   })
   it("to-do filters, client names", () => {
     expect(parseTodoFilter("complete")).toBe("complete")

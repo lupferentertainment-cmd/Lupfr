@@ -76,7 +76,7 @@ export function EventFields({ event, clients, defaultStage }: {
       <Field label="Event name"><input name="name" required maxLength={200} defaultValue={dv(event?.name)} /></Field>
       <div className="grid2" style={{ gap: 12 }}>
         <Field label="Sales stage (admin only)">
-          <select name="sales_stage" defaultValue={event?.sales_stage ?? defaultStage ?? "qualify"}>
+          <select name="sales_stage" defaultValue={event?.sales_stage ?? defaultStage ?? "lead"}>
             {SALES_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
           </select>
         </Field>

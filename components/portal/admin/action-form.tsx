@@ -131,8 +131,12 @@ export function MenuDialog({ title, children, ariaLabel, testId }: { title: stri
 
 /** "+ Add …" button that opens the prototype's dialog (a bottom sheet on phones). */
 export function SheetForm({
-  label, title, action, children, submitLabel = "Save", testId, buttonClass = "btn sm",
-}: { label: string; title: string; action: Action; children: ReactNode; submitLabel?: string; testId?: string; buttonClass?: string }) {
+  label, title, action, children, submitLabel = "Save", testId, buttonClass = "btn sm", ariaLabel,
+}: {
+  label: string; title: string; action: Action; children: ReactNode; submitLabel?: string; testId?: string; buttonClass?: string
+  /** For icon-only triggers (e.g. ✎). */
+  ariaLabel?: string
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const { pending, result, submit, clear } = useAdminAction(action, () => {
@@ -141,7 +145,8 @@ export function SheetForm({
   }, true)
   return (
     <>
-      <button type="button" className={buttonClass} onClick={() => { clear(); dialog.current?.showModal() }} data-admin-open={testId}>{label}</button>
+      <button type="button" className={buttonClass} onClick={() => { clear(); dialog.current?.showModal() }} data-admin-open={testId}
+        aria-label={ariaLabel} title={ariaLabel}>{label}</button>
       <dialog ref={dialog} aria-label={title}>
         <form ref={form} onSubmit={keepOnError(submit)} data-admin-form={testId}>
           <h2>{title}</h2>

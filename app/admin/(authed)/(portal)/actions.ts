@@ -293,6 +293,42 @@ export async function updateEventAction(fd: FormData): Promise<AdminResult> {
   })
 }
 
+/**
+ * Dashboard drag-and-drop / tile stage menu: set one event's stage (audited). Undo calls this again with the
+ * stage the tile showed before (the board knows it, normalized, so legacy rows undo cleanly too).
+ */
+export async function setEventStageAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const id = need(parseUuid(fd.get("event_id")), "Unknown event.")
+    const stage = need(parseStage(fd.get("stage")), "Pick a sales stage.")
+    const before = await readRow(db, "events", id)
+    if (before.sales_stage === stage) return
+    const { error } = await db.from("events").update({ sales_stage: stage }).eq("id", id)
+    dbError(error, "set stage")
+    await writeAudit(db, { actor, action: "update", table: "events", rowId: id, before: { sales_stage: before.sales_stage }, after: { sales_stage: stage } })
+  })
+}
+
+/** "Archive (lost)": not a stage. Off the dashboard board, still listed under Deals → Archived. `archived=0` restores. */
+export async function setDealArchivedAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const id = need(parseUuid(fd.get("event_id")), "Unknown event.")
+    const archive = fd.get("archived") !== "0"
+    await readRow(db, "events", id)
+    const { data: beforePriv } = await db.from("event_private").select("archived_at").eq("event_id", id).maybeSingle()
+    const archivedAt = archive ? new Date().toISOString() : null
+    const { error } = await db.from("event_private").upsert({ event_id: id, archived_at: archivedAt })
+    dbError(error, "archive deal")
+    await writeAudit(db, {
+      actor, action: "update", table: "event_private", rowId: id,
+      before: { archived_at: beforePriv?.archived_at ?? null }, after: { archived_at: archivedAt },
+    })
+    return { ok: true, message: archive ? "Archived as lost. It's still under Deals → Archived." : "Restored to the board." }
+  })
+}
+
 export async function deleteEventAction(fd: FormData): Promise<AdminResult> {
   return run(async () => {
     const { actor, db } = await admin()
@@ -764,6 +800,21 @@ export async function postAdminMessageAction(fd: FormData): Promise<AdminResult>
     const { data, error } = await db.from("messages").insert({ client_id: clientId, author_role: "lupfr", author_id: null, text }).select().single()
     dbError(error, "post message")
     await writeAudit(db, { actor, action: "insert", table: "messages", rowId: data.id, after: data })
+    await markRead(db, clientId)
+  })
+}
+
+/** Inbox unread state (admin_thread_reads, 0009). Bookkeeping only: not audited, never blocks. */
+async function markRead(db: SupabaseClient, clientId: string) {
+  const { error } = await db.from("admin_thread_reads").upsert({ client_id: clientId, last_read_at: new Date().toISOString() })
+  if (error) console.error(`[portal admin] mark thread read: ${error.message}`)
+}
+
+/** Called once when the admin opens a conversation (client component on mount, never during render/prefetch). */
+export async function markThreadReadAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { db } = await admin()
+    await markRead(db, need(parseUuid(fd.get("client_id")), "Unknown client."))
   })
 }
 

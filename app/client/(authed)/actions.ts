@@ -1,9 +1,12 @@
 "use server"
 
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
+import { after } from "next/server"
 import { getPortalContext, PORTAL_CLIENT_COOKIE } from "@/lib/portal/data"
+import { forwardClientMessage } from "@/lib/portal/notify"
+import { portalAuthOrigin } from "@/lib/portal/redirect"
 import { createPortalServerClient } from "@/lib/portal/supabase/server"
 import { parseMessage, parseServiceId, parseTier, parseUuid, MESSAGE_MAX_LENGTH } from "@/lib/portal/actions-input"
 
@@ -57,6 +60,10 @@ export async function postMessageAction(_prev: PostMessageState, formData: FormD
   const ok = await rpc("portal_post_message", { p_client_id: ctx.client.id, p_text: text })
   if (!ok) return { status: "error", message: "Your message couldn't be sent. Wait a minute and try again." }
   refresh()
+  // Forward to events@ after the response is sent; a failed email never affects the saved message.
+  const h = await headers()
+  const threadUrl = `${portalAuthOrigin(h.get("x-forwarded-host") ?? h.get("host"), h.get("x-forwarded-proto"))}/admin/inbox/${ctx.client.id}`
+  after(() => forwardClientMessage({ clientName: ctx.client.name, senderEmail: ctx.email, text, threadUrl }))
   return { status: "sent", at: Date.now() }
 }
 

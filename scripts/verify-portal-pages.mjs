@@ -62,6 +62,10 @@ const NEVER = [
   ["qualify", "sales stage"], ["Qualifying", "sales stage label"], ["discovery", "sales stage"], ["Discovery", "sales stage label"],
   ["scoping", "sales stage"], ["Scoping", "sales stage label"], ["booked", "sales stage"], ["Booked", "sales stage label"],
   ["wrapped", "sales stage (raw)"], ["sales_stage", "column name"], ["event_private", "table name"],
+  // Lead / Quoting / Sent / Signed (2026-12-07). "Sent" and "Signed" are normal client words for contracts, so those
+  // two are guarded structurally (verify-portal-rls: no sales_stage in client_events; unit test: client code never
+  // reads the stage). "Quoting" never appears in client copy; archived_at is the admin-only lost flag.
+  ["quoting", "sales stage"], ["Quoting", "sales stage label"], ["archived_at", "column name"],
   ["next_action", "column name"], ["value_note", "column name"],
   [B_MARK, "client B data"],
   [INTERNAL_HOST, "internal document link"],
@@ -72,19 +76,19 @@ async function makeClient(label, { marker, nice }) {
   created.clients.push(c.id)
   const steps = ["done", "done", "done", "doing", "doing", "todo", "todo", "todo"]
   const [ev] = must(await admin.from("events").insert({
-    client_id: c.id, name: `${marker ? `${marker} ` : ""}Harbor Lights Gala`, brand: "SEA//SIDE", sales_stage: "booked", date: day(45),
+    client_id: c.id, name: `${marker ? `${marker} ` : ""}Harbor Lights Gala`, brand: "SEA//SIDE", sales_stage: "signed", date: day(45),
     start_time: "7:00 PM", end_time: "11:30 PM", venue: "Pier 27 Cruise Terminal", address: "Pier 27, The Embarcadero, San Francisco, CA",
     guests: "180", brief: "Sunset boarding, live DJ set, champagne toast at 9.", arrival_notes: "Boarding opens 6:30 PM at the north gangway.",
     dress_code: "Cocktail · navy & gold", age_policy: "21+", ticket_url: "https://example.com/tickets", day_of_contact: "Producer on site · events@lupfr.com",
     steps,
   }).select(), "event")
   const [ev2] = must(await admin.from("events").insert({
-    client_id: c.id, name: `${marker ? `${marker} ` : ""}Spring Rooftop Launch`, brand: "HIGH//RISE", sales_stage: "discovery", date: day(140),
+    client_id: c.id, name: `${marker ? `${marker} ` : ""}Spring Rooftop Launch`, brand: "HIGH//RISE", sales_stage: "quoting", date: day(140),
     time_note: "Evening", location: "Los Angeles", steps: ["done", "doing", "todo", "todo", "todo", "todo", "todo", "todo"],
   }).select(), "event 2")
   // A wrapped event ~110 days ago: the switcher puts its (past) semester after the upcoming ones.
   const [ev3] = must(await admin.from("events").insert({
-    client_id: c.id, name: `${marker ? `${marker} ` : ""}Fall Kickoff Mixer`, brand: "IN//SIDE", sales_stage: "wrapped", date: day(-110),
+    client_id: c.id, name: `${marker ? `${marker} ` : ""}Fall Kickoff Mixer`, brand: "IN//SIDE", sales_stage: "signed", date: day(-110),
     time_note: "Night", location: "Los Angeles", steps: ["done", "done", "done", "done", "done", "done", "done", "done"],
   }).select(), "event 3")
   for (const e of [ev, ev2, ev3]) {

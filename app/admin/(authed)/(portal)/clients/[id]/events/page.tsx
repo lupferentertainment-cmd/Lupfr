@@ -1,11 +1,13 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ActionForm, AutoSelect, SheetForm } from "@/components/portal/admin/action-form"
+import { ActionButton, AutoSelect, SheetForm } from "@/components/portal/admin/action-form"
 import { EditableTracker, EventFields, clientHref } from "@/components/portal/admin/parts"
 import { BrandMark, brandVars } from "@/components/portal/brand-mark"
 import { EmptyBox } from "@/components/portal/portal-shell"
 import { PlanHead } from "@/components/portal/tracker"
-import { createEventAction, deleteEventAction, setContractSignedDateAction, setRequestStatusAction, updateEventAction } from "../../../actions"
+import {
+  createEventAction, deleteEventAction, setContractSignedDateAction, setDealArchivedAction, setRequestStatusAction, updateEventAction,
+} from "../../../actions"
 import { ContractUpload } from "@/components/portal/admin/contract-upload"
 import { DealPaymentsCard } from "@/components/portal/admin/installments"
 import {
@@ -14,7 +16,7 @@ import {
 } from "@/lib/portal/admin/data"
 import { getPortalPublicConfig } from "@/lib/portal/env"
 import type { ContractStatus } from "@/lib/portal/types"
-import { STAGE_LABEL, byDate, clientPhasePreview } from "@/lib/portal/admin/view-model"
+import { STAGE_LABEL, byDate, clientPhasePreview, isArchived } from "@/lib/portal/admin/view-model"
 import { formatDate, money, requestLabel, todayInPortalTz } from "@/lib/portal/view-model"
 
 export const metadata: Metadata = { title: "Client events" }
@@ -43,6 +45,8 @@ export default async function AdminClientEventsPage({ params, searchParams }: { 
   const portalConfig = getPortalPublicConfig()
   const p = event.private
   const time = event.start_time ? `${event.start_time}${event.end_time ? ` – ${event.end_time}` : ""}` : event.time_note
+  const signedOn = event.contract_status === "signed" && event.signed_at ? todayInPortalTz(new Date(event.signed_at)) : null
+  const archived = isArchived(event)
 
   return (
     <>
@@ -60,9 +64,15 @@ export default async function AdminClientEventsPage({ params, searchParams }: { 
           <BrandMark brand={event.brand} size="18px" />
           <h2 style={{ fontSize: 30, color: "var(--cream)" }}>{event.name}</h2>
           <span className="pill g" data-admin-stage-pill>{STAGE_LABEL[event.sales_stage]}</span>
+          {archived ? <span className="pill" style={{ color: "#E8907A" }} data-admin-archived>Archived (lost)</span> : null}
           <span className="pill" data-admin-client-phase>Client sees: {clientPhasePreview(event.sales_stage, event.date, today)}</span>
           <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
             <SheetForm label="Edit event" title={`Edit — ${event.name}`} action={updateEventAction} testId="edit-event"><EventFields event={event} /></SheetForm>
+            <ActionButton action={setDealArchivedAction} fields={{ event_id: event.id, archived: archived ? "0" : "1" }}
+              testId={archived ? "restore-deal" : "archive-deal"} showResult
+              confirmText={archived ? undefined : "Archive this deal as lost? It leaves the dashboard board and stays under Deals → Archived."}>
+              {archived ? "Restore" : "Archive (lost)"}
+            </ActionButton>
           </span>
         </div>
         <div className="emeta">
@@ -82,31 +92,33 @@ export default async function AdminClientEventsPage({ params, searchParams }: { 
         {event.brief ? <p style={{ color: "var(--mute)", marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>{event.brief}</p> : null}
       </section>
 
-      <section className="card" data-admin-contract={event.contract_status}>
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-          <h3 style={{ margin: 0 }}>Contract</h3>
-          <span className={`pg-st ${event.contract_status === "signed" ? "ok" : "dim"}`}>
-            {event.contract_status === "signed" ? `Signed${event.signed_at ? ` ${formatDate(todayInPortalTz(new Date(event.signed_at)))}` : ""}` : CONTRACT_LABEL[event.contract_status]}
+      {/* One compact row (owner, 2026-12-07): "Contract · Signed Nov 18, 2026 ✎" + View PDF / Replace PDF. */}
+      <section className="card crow" data-admin-contract={event.contract_status}>
+        <span className="ct">
+          <span className="lbl">Contract</span>
+          <span aria-hidden="true" style={{ color: "var(--dim)" }}>·</span>
+          <span data-admin-contract-state>
+            {signedOn ? `Signed ${formatDate(signedOn)}` : CONTRACT_LABEL[event.contract_status]}
           </span>
-          <span style={{ marginLeft: "auto", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-            {contractUrl ? <a className="btn sm" href={contractUrl} target="_blank" rel="noopener noreferrer" data-admin-contract-link>Signed PDF ↗</a> : null}
-            {portalConfig ? (
-              <ContractUpload eventId={event.id} config={portalConfig} today={today} label={event.signed_contract_path ? "Replace PDF" : "Upload signed PDF"} />
-            ) : null}
-          </span>
-        </div>
-        {event.contract_status === "signed" && event.signed_at ? (
-          <ActionForm action={setContractSignedDateAction} testId="contract-signed-on" submitLabel="Save date" submitClass="btn sm" resetOnOk={false}
-            className="contract-date">
-            <input type="hidden" name="event_id" value={event.id} />
-            <label className="note" style={{ display: "inline-flex", alignItems: "center", gap: 8, margin: 0 }}>
-              Signed on
-              <input type="date" name="signed_on" defaultValue={todayInPortalTz(new Date(event.signed_at))} min="2020-01-01" max={today} required
-                key={event.signed_at} aria-label="Signed on" />
-            </label>
-          </ActionForm>
-        ) : null}
-        <p className="note" style={{ margin: "10px 0 0" }}>The client sees the Signed on date; it doesn&apos;t change when you replace the PDF unless you pick a new one.</p>
+          {signedOn ? (
+            <SheetForm label="✎" ariaLabel="Edit signed date" title="Signed on" action={setContractSignedDateAction} testId="contract-signed-on"
+              buttonClass="pg-more" submitLabel="Save date">
+              <input type="hidden" name="event_id" value={event.id} />
+              <label>
+                Signed on
+                <input type="date" name="signed_on" defaultValue={signedOn} min="2020-01-01" max={today} required key={signedOn} />
+              </label>
+              <p className="note" style={{ margin: 0 }}>The client sees this date.</p>
+            </SheetForm>
+          ) : null}
+        </span>
+        <span className="acts">
+          {contractUrl ? <a className="btn sm" href={contractUrl} target="_blank" rel="noopener noreferrer" data-admin-contract-link>View PDF</a> : null}
+          {portalConfig ? (
+            <ContractUpload eventId={event.id} config={portalConfig} today={today} currentSignedOn={signedOn}
+              label={event.signed_contract_path ? "Replace PDF" : "Upload signed PDF"} />
+          ) : null}
+        </span>
       </section>
 
       <DealPaymentsCard
