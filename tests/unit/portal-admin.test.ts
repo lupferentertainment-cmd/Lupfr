@@ -190,7 +190,7 @@ describe("admin view-model", () => {
     expect(clientPhasePreview("signed", "2027-01-20", today)).toBe("Confirmed")
     expect(clientPhasePreview("sent", "2027-01-20", today)).toBe("Planning")
     expect(clientPhasePreview("lead", null, today)).toBe("Planning")
-    for (const file of ["supabase/migrations/0009_stages_additive_archive_inbox.sql", "supabase/migrations-pending/0010_four_sales_stages.sql"]) {
+    for (const file of ["supabase/migrations/0009_stages_additive_archive_inbox.sql", "supabase/migrations/0010_four_sales_stages.sql"]) {
       const sql = read(file)
       for (const phase of ["'Wrapped'", "'Event week'", "'Confirmed'", "'Planning'", "+ 7"]) expect(sql).toContain(phase)
     }

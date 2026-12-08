@@ -7,7 +7,7 @@ All notable project changes are recorded here.
 ### Changed
 
 - **Portal admin v2, phase 1 fixes (owner, 2026-12-07).**
-  - **Sales stages are now Lead · Quoting · Sent · Signed** everywhere in admin (dropdown, Deals filters, badges, account page). Migration `0009` (applied, additive) accepts old and new values. The held-back `supabase/migrations-pending/0010_four_sales_stages.sql` converts the rows at promote time (Qualifying → Lead; Discovery → Lead/Quoting by deal value; Scoping → Quoting; Booked/Wrapped → Signed; prospects with a sent contract → Sent; each change audited). Until then the code maps old values the same way on read.
+  - **Sales stages are now Lead · Quoting · Sent · Signed** everywhere in admin (dropdown, Deals filters, badges, account page). Migration `0009` (applied, additive) accepts old and new values. `0010_four_sales_stages.sql` (held back, applied 2026-12-08 right after the Production promote: Lead 12 / Quoting 5 / Sent 1 / Signed 2, 19 audit rows) converts the rows (Qualifying → Lead; Discovery → Lead/Quoting by deal value; Scoping → Quoting; Booked/Wrapped → Signed; prospects with a sent contract → Sent; each change audited). Until then the code maps old values the same way on read.
   - **Delivered and stale:** a Signed deal leaves the board once its date passes (still counted in Booked and Payments). Lead/Quoting/Sent deals with a passed date stay on the board, with the date in red.
   - **Archive (lost):** a new action, not a stage (`event_private.archived_at`). It takes the deal off the board and keeps it under Deals → Archived, with Restore.
   - **Drag and drop on the dashboard board** changes a deal's stage (saved, audited, 8-second Undo). Each tile's ⋯ menu does the same from the keyboard and on phones.
