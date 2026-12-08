@@ -10,7 +10,7 @@ import { wantsInvite } from "@/lib/portal/admin/accounts"
 import { addClientMember, InviteError, portalInviteOrigin, resendAccess } from "@/lib/portal/admin/invite"
 import {
   nextStepStatus, optionalDate, optionalHttpsUrl, optionalMoney, optionalText, parseBool, parseBrand, parseDocCategory, parseDocStatus,
-  parseEmail, parseRequestStatus, parseSignedOn, parseStage, parseStepIndex, parseTodoOwner, parseUuid, parseZelleRecipient, requiredText,
+  parseEmail, parseRequestStatus, parseSignedOn, parseStage, parseStepIndex, parseTodoKind, parseTodoOwner, parseUuid, parseZelleRecipient, requiredText,
   signedAtForDay,
 } from "@/lib/portal/admin/input"
 import {
@@ -273,7 +273,7 @@ export async function createEventAction(fd: FormData): Promise<AdminResult> {
     dbError(pErr, "create event_private")
     await writeAudit(db, { actor, action: "insert", table: "events", rowId: data.id, after: { ...data, private: priv } })
     const message = await inviteAfterCreate(db, actor, { id: clientId, name: String(account.name) }, who)
-    return { ok: true, message, redirectTo: `/admin/clients/${clientId}/events?event=${data.id}` }
+    return { ok: true, message, redirectTo: `/admin/events/${data.id}` }
   })
 }
 
@@ -338,7 +338,7 @@ export async function deleteEventAction(fd: FormData): Promise<AdminResult> {
     const { error } = await db.from("events").delete().eq("id", id)
     dbError(error, "delete event")
     await writeAudit(db, { actor, action: "delete", table: "events", rowId: id, before })
-    return { ok: true, redirectTo: `/admin/clients/${before.client_id as string}/events` }
+    return { ok: true, redirectTo: "/admin/events" }
   })
 }
 
@@ -385,10 +385,45 @@ export async function addTodoAction(fd: FormData): Promise<AdminResult> {
       client_label: valid(optionalText(fd.get("client_label"), 300), "Client label is too long."),
       owner: need(parseTodoOwner(fd.get("owner")), "Pick who owns it."),
       due: valid(optionalDate(fd.get("due")), "Enter a valid due date."),
+      // 0011 type tag; forms without the field (account To-dos tab) send nothing → no tag.
+      kind: valid(parseTodoKind(fd.get("kind")), "Pick a task type."),
     }
     const { data, error } = await db.from("todos").insert(row).select().single()
     dbError(error, "add todo")
     await writeAudit(db, { actor, action: "insert", table: "todos", rowId: data.id, after: data })
+  })
+}
+
+/** Edit a task from the deal page ⋯ menu: title, client label, owner, due date, type. */
+export async function updateTodoAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const id = need(parseUuid(fd.get("id")), "Unknown to-do.")
+    const before = await readRow(db, "todos", id)
+    const patch = {
+      title: need(requiredText(fd.get("title"), 300), "Enter a to-do."),
+      client_label: valid(optionalText(fd.get("client_label"), 300), "Client label is too long."),
+      owner: need(parseTodoOwner(fd.get("owner")), "Pick who owns it."),
+      due: valid(optionalDate(fd.get("due")), "Enter a valid due date."),
+      kind: valid(parseTodoKind(fd.get("kind")), "Pick a task type."),
+    }
+    const { data, error } = await db.from("todos").update(patch).eq("id", id).select().single()
+    dbError(error, "update todo")
+    await writeAudit(db, { actor, action: "update", table: "todos", rowId: id, before, after: data })
+  })
+}
+
+/** One-line "Now" note on the deal page (0011). Client-visible (client event page, phase 4). Blank clears it. */
+export async function setNowNoteAction(fd: FormData): Promise<AdminResult> {
+  return run(async () => {
+    const { actor, db } = await admin()
+    const id = need(parseUuid(fd.get("event_id")), "Unknown event.")
+    const note = valid(optionalText(fd.get("now_note"), 140), "Keep the Now note to 140 characters.")
+    const before = await readRow(db, "events", id)
+    if ((before.now_note ?? null) === note) return
+    const { error } = await db.from("events").update({ now_note: note }).eq("id", id)
+    dbError(error, "set now note")
+    await writeAudit(db, { actor, action: "update", table: "events", rowId: id, before: { now_note: before.now_note ?? null }, after: { now_note: note } })
   })
 }
 

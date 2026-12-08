@@ -9,6 +9,7 @@ import {
   addDocumentLinkAction, cycleStepAction, deleteDocumentAction, deleteTodoAction, setDocumentStatusAction, toggleTodoAdminAction,
 } from "@/app/admin/(authed)/(portal)/actions"
 import type { AdminEvent } from "@/lib/portal/admin/data"
+import { dealHref } from "@/lib/portal/admin/deal"
 import type { DocCategory } from "@/lib/portal/admin/input"
 import { STAGE_LABEL } from "@/lib/portal/admin/view-model"
 import { STEP_STATUS_LABEL, formatDate, money, planningSteps, safeHttpsUrl } from "@/lib/portal/view-model"
@@ -16,8 +17,10 @@ import {
   PORTAL_BRANDS, SALES_STAGES, type ClientRow, type DocumentRow, type TodoRow,
 } from "@/lib/portal/types"
 
+/** Account section link; an account's event link goes to its deal page (old ?event= links redirect there too). */
 export const clientHref = (clientId: string, section = "", eventId?: string) =>
-  `/admin/clients/${clientId}${section ? `/${section}` : ""}${eventId ? `?event=${eventId}` : ""}`
+  section === "events" && eventId ? dealHref(eventId)
+    : `/admin/clients/${clientId}${section ? `/${section}` : ""}${eventId ? `?event=${eventId}` : ""}`
 
 export function Stat({ label, value, note, gold }: { label: string; value: string; note: string; gold?: boolean }) {
   return (

@@ -6,6 +6,12 @@ All notable project changes are recorded here.
 
 ### Changed
 
+- **Portal admin v2, phase 2: Deals list + deal page (owner, 2026-12-08).** Built from `docs/portal/PORTAL_DESIGN_V2.md` and the mockup tabs "Admin · Deals" / "Admin · Deal page"; details in `docs/DESIGN.md`.
+  - **Deals list** is one table with search, stage chips with counts (incl. Archived) and brand chips; each row shows the next step with its due date and opens the deal page.
+  - **New deal page `/admin/events/<id>`:** header with the Lead · Quote · Signed · Payments · Event tracker, Edit and ⋯ (move stage, archive/restore, delete); Package / Payments / Event details boxes; the contract row; tasks grouped T–30 / T–14 / T–7 / Day of · Post with open counts, owner and type tags (Money in, Money out, Auto email, Checklist, Client task), edit and delete from ⋯; "Where we're at" plus the new one-line Now note.
+  - The account Events tab lists that account's deals; old `?event=` links redirect to the deal page.
+  - Migration `0011` (applied 2026-12-08, additive): `todos.kind` (admin-only) and `events.now_note` (in `client_events`, shown to clients from phase 4).
+  - Decided: task templates move to phase 3 (tasks are added by hand for now); Client view, Run-of-show and Upload signed agreement stay hidden until their phases.
 - **Portal admin v2, phase 1 fixes (owner, 2026-12-07).**
   - **Sales stages are now Lead · Quoting · Sent · Signed** everywhere in admin (dropdown, Deals filters, badges, account page). Migration `0009` (applied, additive) accepts old and new values. `0010_four_sales_stages.sql` (held back, applied 2026-12-08 right after the Production promote: Lead 12 / Quoting 5 / Sent 1 / Signed 2, 19 audit rows) converts the rows (Qualifying → Lead; Discovery → Lead/Quoting by deal value; Scoping → Quoting; Booked/Wrapped → Signed; prospects with a sent contract → Sent; each change audited). Until then the code maps old values the same way on read.
   - **Delivered and stale:** a Signed deal leaves the board once its date passes (still counted in Booked and Payments). Lead/Quoting/Sent deals with a passed date stay on the board, with the date in red.

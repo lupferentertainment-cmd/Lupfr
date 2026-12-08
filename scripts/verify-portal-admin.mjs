@@ -274,8 +274,9 @@ try {
     await f.locator('input[name="contact"]').fill(`${SECRET} contact`)
     await f.locator('input[name="owner"]').fill(`${SECRET} owner`)
   })
-  await page.waitForURL(/events\?event=/)
-  const eventId = new URL(page.url()).searchParams.get("event")
+  // New events open their deal page /admin/events/<id> (portal v2 phase 2).
+  await page.waitForURL(/\/admin\/events\/[0-9a-f-]{36}$/)
+  const eventId = new URL(page.url()).pathname.split("/").pop()
   const ev = must(await admin.from("events").select("sales_stage, brand, date, venue").eq("id", eventId).single(), "event")
   const priv = must(await admin.from("event_private").select("value, next_action").eq("event_id", eventId).single(), "event_private")
   check("event created with stage/brand/date/venue", ev.sales_stage === "signed" && ev.brand === "OUT//SIDE" && ev.date === day(45) && ev.venue === "Pier 70 Warehouse")
@@ -308,6 +309,52 @@ try {
   await page.waitForTimeout(1200)
   check("service request status → confirmed", must(await admin.from("service_requests").select("status").eq("event_id", eventId).single(), "sr").status === "confirmed")
 
+  // ---------------------------------------------------------------- 3b. deal page (phase 2): tracker, boxes, tasks, Now note
+  const dealUrl = `${BASE}/admin/events/${eventId}`
+  check("deal page: Deals tab active", (await page.locator('[aria-label="Portal admin"] a[aria-current="page"]').innerText()).toUpperCase().startsWith("DEALS"))
+  const track = await page.locator("[data-admin-deal-track] li").evaluateAll((els) => els.map((e) => `${e.textContent}:${e.dataset.state}`))
+  check("deal tracker: signed, payments current", track.join(",") === "Lead:done,Quote:done,Signed:done,Payments:cur,Event:todo", track.join(","))
+  check("deal boxes: Package / Payments / Event details", (await page.locator("[data-admin-deal-boxes] > div").count()) === 3
+    && (await page.locator("[data-admin-event-details]").innerText()).includes("Pier 70 Warehouse"))
+  await sheet(page, "add-task", async (f) => {
+    await f.locator('input[name="title"]').fill(`${SECRET} order step and repeat`)
+    await f.locator('input[name="due"]').fill(day(20))
+    await f.locator('select[name="kind"]').selectOption("money_out")
+  })
+  const task = must(await admin.from("todos").select("id, kind, event_id, owner").eq("client_id", clientId).eq("event_id", eventId), "task")[0]
+  check("+ Task: saved on the deal with type Money out, owner Admin", task?.kind === "money_out" && task.owner === "lupfr")
+  const taskRow = page.locator(`[data-admin-todo="${task.id}"]`)
+  check("task row: phase group + Money out tag, no amount", (await taskRow.locator(".tag").innerText()).toUpperCase() === "MONEY OUT"
+    && (await page.locator(`[data-admin-task-phase="t30"] [data-admin-todo="${task.id}"]`).count()) === 1
+    && (await page.locator('[data-admin-tasks] input[name="amount"]').count()) === 0)
+  await page.locator(`[data-admin-open="task-menu-${task.id}"]`).click()
+  const tf = page.locator(`dialog[open] form[data-admin-form="edit-task-${task.id}"]`)
+  await tf.locator('select[name="kind"]').selectOption("checklist")
+  await tf.locator('input[name="due"]').fill(day(44))
+  await tf.locator('button[type="submit"]').click()
+  await tf.waitFor({ state: "detached", timeout: 15000 })
+  await settle(page)
+  const edited = must(await admin.from("todos").select("kind, due").eq("id", task.id).single(), "task")
+  check("task ⋯ edit: type + due saved, row moves to T–7", edited.kind === "checklist" && edited.due === day(44)
+    && (await page.locator(`[data-admin-task-phase="t7"] [data-admin-todo="${task.id}"]`).count()) === 1)
+  const nowForm = page.locator('form[data-admin-form="now-note"]')
+  await nowForm.locator('input[name="now_note"]').fill(`Venue locked ${tag}`)
+  await nowForm.locator('button[type="submit"]').click()
+  await page.waitForTimeout(1500)
+  check("Now note saved + audited", must(await admin.from("events").select("now_note").eq("id", eventId).single(), "now").now_note === `Venue locked ${tag}`
+    && must(await admin.from("audit_log").select("after").eq("row_id", eventId).eq("table_name", "events").order("created_at", { ascending: false }).limit(1), "a")[0]?.after?.now_note === `Venue locked ${tag}`)
+  await page.goto(`${BASE}/admin/clients/${clientId}/events?event=${eventId}`)
+  await page.waitForURL(dealUrl)
+  check("old ?event= link redirects to the deal page", page.url() === dealUrl)
+  await page.goto(`${BASE}/admin/events?q=${encodeURIComponent("Riverside Launch")}`)
+  const listRow = page.locator(`[data-admin-deal-table] [data-admin-event="${eventId}"]`)
+  check("deals list: search finds the deal, row links to the deal page", (await listRow.count()) === 1 && (await listRow.getAttribute("href")) === `/admin/events/${eventId}`)
+  check("deals list: next step = the open task", (await listRow.locator("[data-admin-next]").innerText()).includes("order step and repeat"))
+  await page.goto(`${BASE}/admin/events?stage=lead&q=${encodeURIComponent("Riverside Launch")}`)
+  check("deals list: Lead chip hides the signed deal", (await page.locator(`[data-admin-event="${eventId}"]`).count()) === 0)
+  await page.goto(dealUrl)
+  await settle(page)
+
   // ---------------------------------------------------------------- 4. to-dos
   await page.goto(`${BASE}/admin/clients/${clientId}/todos`)
   await sheet(page, "add-todo", async (f) => {
@@ -320,7 +367,8 @@ try {
     await f.locator('input[name="client_label"]').fill("Confirm venue walkthrough")
   })
   await sheet(page, "add-todo", async (f) => { await f.locator('input[name="title"]').fill(`${SECRET} renegotiate DJ fee`) })
-  const todos = must(await admin.from("todos").select("id, title, owner, client_label, done").eq("client_id", clientId), "todos")
+  // The deal-page task from 3b has an event_id; these three are account-level.
+  const todos = must(await admin.from("todos").select("id, title, owner, client_label, done").eq("client_id", clientId).is("event_id", null), "todos")
   check("3 to-dos added (client / labelled / internal)", todos.length === 3)
   const clientTodo = todos.find((t) => t.owner === "client")
   await page.locator(`[data-admin-todo="${clientTodo.id}"] [data-admin-action="todo-toggle"]`).click()
@@ -434,8 +482,14 @@ try {
   await page.goto(`${BASE}/admin`)
   check("archive: off the board", (await page.locator(`[data-admin-deal="${eventId}"]`).count()) === 0)
   await page.goto(`${BASE}/admin/events?stage=archived`)
-  check("archive: listed under Deals → Archived", (await page.locator(`[data-admin-stage="archived"] [data-admin-event="${eventId}"]`).count()) === 1)
-  await page.locator(`[data-admin-event="${eventId}"] [data-admin-action="restore-deal"]`).click()
+  check("archive: listed under Deals → Archived", (await page.locator(`[data-admin-deal-table] [data-admin-event="${eventId}"]`).count()) === 1)
+  await page.goto(`${BASE}/admin/events`)
+  check("archive: not in the All list", (await page.locator(`[data-admin-event="${eventId}"]`).count()) === 0)
+  // Restore from the deal page ⋯ menu.
+  await page.goto(`${BASE}/admin/events/${eventId}`)
+  check("deal page shows Archived (lost)", (await page.locator("[data-admin-archived]").count()) === 1)
+  await page.locator('[data-admin-open="deal-menu"]').click()
+  await page.locator('dialog[open] [data-admin-action="restore-deal"]').click()
   await page.waitForTimeout(2000)
   check("restore: back on the board", !must(await admin.from("event_private").select("archived_at").eq("event_id", eventId).single(), "arch").archived_at)
 
@@ -669,9 +723,14 @@ try {
   }
 
   // ---------------------------------------------------------------- 12. delete event
-  await page.goto(`${BASE}/admin/clients/${clientId}/events?event=${eventId}`)
-  await sheet(page, "delete-event", async (f) => { await f.locator('input[name="confirm"]').fill("DELETE") })
-  check("delete event (typed DELETE)", must(await admin.from("events").select("id").eq("id", eventId), "gone").length === 0)
+  // Delete lives in the deal page ⋯ menu; afterwards the admin lands on the Deals list.
+  await page.goto(`${BASE}/admin/events/${eventId}`)
+  await page.locator('[data-admin-open="deal-menu"]').click()
+  const del = page.locator('dialog[open] form[data-admin-form="delete-event"]')
+  await del.locator('input[name="confirm"]').fill("DELETE")
+  await del.locator('button[type="submit"]').click()
+  await page.waitForURL(`${BASE}/admin/events`, { timeout: 15000 })
+  check("delete event (typed DELETE) → back to Deals", must(await admin.from("events").select("id").eq("id", eventId), "gone").length === 0)
   const audits = must(await admin.from("audit_log").select("action, table_name").like("actor", "admin:%").in("row_id", [clientId, eventId]), "audit")
   check("audit_log rows written for admin changes", audits.some((a) => a.table_name === "clients") && audits.some((a) => a.table_name === "events" && a.action === "delete"))
   await ctx.close()

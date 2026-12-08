@@ -1,7 +1,9 @@
 import { normalizePortalEmail } from "@/lib/portal/login"
 import { parseUuid } from "@/lib/portal/actions-input"
 import { safeHttpsUrl } from "@/lib/portal/view-model"
-import { PORTAL_BRANDS, SALES_STAGES, type PortalBrand, type SalesStage, type StepStatus } from "@/lib/portal/types"
+import {
+  PORTAL_BRANDS, SALES_STAGES, TODO_KINDS, type PortalBrand, type SalesStage, type StepStatus, type TodoKind,
+} from "@/lib/portal/types"
 
 /**
  * Form parsing for /admin portal server actions. Every action parses its FormData through these
@@ -85,6 +87,12 @@ export const parseStage = (v: unknown): SalesStage | null => oneOf(SALES_STAGES,
 export const parseDocCategory = (v: unknown): DocCategory | null => oneOf(DOC_CATEGORIES, v)
 export const parseRequestStatus = (v: unknown): RequestStatus | null => oneOf(REQUEST_STATUSES, v)
 export const parseTodoOwner = (v: unknown): TodoOwner | null => oneOf(TODO_OWNERS, v)
+
+/** Task type tag (0011); blank → null (no tag), unknown → undefined (rejected). */
+export function parseTodoKind(value: unknown): TodoKind | null | undefined {
+  if (value === null || value === undefined || value === "") return null
+  return oneOf(TODO_KINDS, value) ?? undefined
+}
 
 /** Agreement status; blank → null. Only agreements may carry a status (DB check constraint). */
 export function parseDocStatus(value: unknown): DocStatus | null | undefined {

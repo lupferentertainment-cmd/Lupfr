@@ -38,12 +38,6 @@ export function DealBadgePill({ badge }: { badge: DealBadge | null }) {
   return <span className={`pg-st ${BADGE_TONE[badge.kind]}`} data-admin-deal-badge={badge.kind}>{badge.label}</span>
 }
 
-/** "Next due Dec 20 · $5,000" (deals list). */
-export function nextDueText(s: Pick<PaymentSummaryRow, "next_due_date" | "next_due_amount_cents"> | null | undefined): string | null {
-  if (!s || s.next_due_amount_cents == null) return null
-  return `Next due ${s.next_due_date ? formatDate(s.next_due_date) : "date TBD"} · ${formatCents(s.next_due_amount_cents)}`
-}
-
 /**
  * Single summary line (replaces the stat cards): "Contracted $9,500 · Paid $3,160 · Balance $6,340 · Overdue 1".
  * Each "label value" pair is unbreakable (`.pair`); the line may only wrap at the separators.
@@ -280,6 +274,50 @@ export function InstallmentRows({ installments, today, billTo = null }: { instal
     <>
       {[...live, ...voided].map((i) => <InstallmentRow key={i.id} i={i} today={today} isNext={i.id === next?.id} billTo={billTo} />)}
     </>
+  )
+}
+
+/**
+ * Deal page "Payments" box (portal v2 phase 2, mockup "Admin · Deal page"): one compact row per installment, a circle
+ * (✓ when paid, else its number), label · due, amount and the same ⋯ menu as the schedule grid (Edit / Mark paid /
+ * Void / Delete, invoice links). The next unpaid row is gold and its action (Send invoice, or Invoice ↗ once sent)
+ * sits under the rows next to "+ Add". Void rows last, struck through.
+ */
+export function DealPaymentsBox({ eventId, installments, today, billTo = null }: {
+  eventId: string; installments: AdminInstallment[]; today: string; billTo?: string | null
+}) {
+  const sorted = sortInstallments(installments)
+  const live = sorted.filter((r) => r.status !== "void")
+  const rows = [...live, ...sorted.filter((r) => r.status === "void")]
+  const next = nextUnpaid(live)
+  const nextInvoice = next ? safeHttpsUrl(next.hosted_invoice_url) : null
+  return (
+    <div className="kbox" data-admin-payments-card={eventId}>
+      <div className="lbl">Payments</div>
+      {rows.length ? rows.map((i, n) => {
+        const status = installmentDisplayStatus(i, today)
+        const paid = i.status === "paid" || i.status === "refunded"
+        const due = paid ? (i.paid_at ? `Paid ${shortDate(pacificDay(i.paid_at), today)}` : "Paid") : shortDate(effectiveDueDate(i), today)
+        return (
+          <div key={i.id} className={`prow${i.id === next?.id ? " nextp" : ""}${status === "void" ? " void" : ""}${status === "overdue" ? " late" : ""}`}
+            data-admin-installment={i.id} data-status={status} data-next={i.id === next?.id || undefined}>
+            <span className={`pk${paid ? " ok" : ""}`} aria-hidden="true">{paid ? "✓" : n + 1}</span>
+            <span className="pl"><span className="t">{i.label}</span><small>{status === "void" ? "Void" : due}</small></span>
+            <span className="pa">{formatCents(i.amount_cents)}</span>
+            <RowMenu i={i} today={today} />
+          </div>
+        )
+      }) : <p className="note" style={{ margin: "8px 0 0" }}>No installments yet.</p>}
+      <div className="pacts">
+        {next?.status === "scheduled" ? <SendInvoiceSheet i={next} today={today} billTo={billTo} />
+          : next?.status === "invoiced" && nextInvoice
+            ? <a className="btn sm" href={nextInvoice} target="_blank" rel="noopener noreferrer" data-admin-action="open-invoice">Invoice ↗</a> : null}
+        <SheetForm label="+ Add" title="Add installment" action={addInstallmentAction} testId="add-installment" buttonClass="btn sm">
+          <input type="hidden" name="event_id" value={eventId} />
+          <InstallmentFields />
+        </SheetForm>
+      </div>
+    </div>
   )
 }
 

@@ -203,6 +203,7 @@ async function assertClientView(name, sb, me, other, userId) {
   check(`${name}: client_todos only own`, todos.every((t) => t.client_id === own))
   check(`${name}: client_todos has client + labeled`, todos.length === 2, `${todos.length}`)
   check(`${name}: client_todos no internal titles`, !leaks(todos))
+  check(`${name}: client_todos has no task type (admin-only, 0011)`, todos.every((t) => !("kind" in t)))
 
   const sr = await rows(sb, "service_requests")
   check(`${name}: service_requests only own event`, sr.length === 1 && sr[0].event_id === me.event.id)

@@ -1,110 +1,84 @@
 import type { Metadata } from "next"
-import Link from "next/link"
-import { ActionButton, SheetForm } from "@/components/portal/admin/action-form"
-import { ChipLink, EventFields, clientHref } from "@/components/portal/admin/parts"
+import { SheetForm } from "@/components/portal/admin/action-form"
+import { DealTable } from "@/components/portal/admin/deal-table"
+import { ChipLink, EventFields } from "@/components/portal/admin/parts"
 import { BrandMark } from "@/components/portal/brand-mark"
-import { EmptyBox } from "@/components/portal/portal-shell"
-import { createEventAction, setDealArchivedAction } from "../actions"
-import { DealBadgePill, nextDueText } from "@/components/portal/admin/installments"
-import { isDelivered, isStale } from "@/lib/portal/admin/dashboard"
-import { loadAdminClients, loadAdminEvents, loadAdminPaymentSummaries, type AdminEvent } from "@/lib/portal/admin/data"
-import { dealBadge } from "@/lib/portal/admin/payments"
-import { STAGE_LABEL, byDate, clientName, isArchived, matchesBrand, parseBrandFilter, parseStageFilter } from "@/lib/portal/admin/view-model"
-import { formatDate, money, todayInPortalTz } from "@/lib/portal/view-model"
+import { createEventAction } from "../actions"
+import { chipCounts, dealsSummary, matchesQuery, nextStep, parseDealChip, sortDeals, type DealChip } from "@/lib/portal/admin/deal"
+import { loadAdminClients, loadAdminEvents, loadAdminTodos } from "@/lib/portal/admin/data"
+import { STAGE_LABEL, clientName, isArchived, matchesBrand, parseBrandFilter } from "@/lib/portal/admin/view-model"
+import { money, todayInPortalTz } from "@/lib/portal/view-model"
 import { PORTAL_BRANDS, SALES_STAGES } from "@/lib/portal/types"
 
 export const metadata: Metadata = { title: "Deals" }
 
-function href(stage: string | null, brand: string | null) {
-  const q = new URLSearchParams()
-  if (stage) q.set("stage", stage)
-  if (brand) q.set("brand", brand)
-  const s = q.toString()
-  return `/admin/events${s ? `?${s}` : ""}`
+type Params = { stage?: string; brand?: string; q?: string }
+
+function href(p: { stage?: string | null; brand?: string | null; q?: string | null }) {
+  const s = new URLSearchParams()
+  if (p.stage && p.stage !== "all") s.set("stage", p.stage)
+  if (p.brand) s.set("brand", p.brand)
+  if (p.q) s.set("q", p.q)
+  const qs = s.toString()
+  return `/admin/events${qs ? `?${qs}` : ""}`
 }
 
 /**
- * Deals list: every deal grouped by stage (Lead / Quoting / Sent / Signed), delivered events included under Signed.
- * Lost deals ("Archive (lost)", not a stage) sit in their own Archived group, where they can be restored.
+ * Deals list (docs/portal/PORTAL_DESIGN_V2.md → Deals list; mockup "Admin · Deals"). One table: search, stage chips
+ * with counts (archived/lost deals only under Archived), brand chips. Rows open the deal page.
+ * "Upload signed agreement" arrives with contract import (phase 5); hidden until then (owner, 2026-12-08).
  */
-export default async function AdminEventsPage({ searchParams }: { searchParams: Promise<{ stage?: string; brand?: string }> }) {
+export default async function AdminDealsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams
-  const stage = parseStageFilter(sp.stage)
+  const chip: DealChip = parseDealChip(sp.stage)
   const brand = parseBrandFilter(sp.brand)
+  const q = (typeof sp.q === "string" ? sp.q : "").slice(0, 80)
   const today = todayInPortalTz()
-  const [clients, all, summaries] = await Promise.all([loadAdminClients(), loadAdminEvents(), loadAdminPaymentSummaries()])
-  const branded = all.filter((e) => matchesBrand(e, brand)).sort(byDate)
-  const groups: { key: string; title: string; list: AdminEvent[] }[] = [
-    ...SALES_STAGES.map((s) => ({ key: s, title: STAGE_LABEL[s], list: branded.filter((e) => e.sales_stage === s && !isArchived(e)) })),
-    { key: "archived", title: "Archived (lost)", list: branded.filter(isArchived) },
-  ].filter((g) => !stage || g.key === stage)
-  const shown = groups.reduce((n, g) => n + g.list.length, 0)
+  const [clients, events, todos] = await Promise.all([loadAdminClients(), loadAdminEvents(), loadAdminTodos()])
+  const nameOf = (id: string) => clientName(clients, id)
+  const sum = dealsSummary(events)
+  const counts = chipCounts(events.filter((e) => matchesBrand(e, brand) && matchesQuery(e, nameOf(e.client_id), q)))
+  const shown = events.filter((e) =>
+    matchesBrand(e, brand) && matchesQuery(e, nameOf(e.client_id), q)
+    && (chip === "archived" ? isArchived(e) : !isArchived(e) && (chip === "all" || e.sales_stage === chip)))
+  const rows = sortDeals(shown.map((e) => ({ event: e, client: nameOf(e.client_id), next: nextStep(e, todos, today) })))
+  const chips: [DealChip, string][] = [["all", "All"], ...SALES_STAGES.map((s) => [s, STAGE_LABEL[s]] as [DealChip, string]), ["archived", "Archived"]]
 
   return (
     <>
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-        <span className="lbl">{shown} deal{shown === 1 ? "" : "s"}{stage || brand ? " · filtered" : ""}</span>
-        <SheetForm label="+ New deal" title="New deal" action={createEventAction} testId="new-deal" buttonClass="btn pri"><EventFields clients={clients} /></SheetForm>
-      </div>
-      <div className="filters">
+      <div className="dhead">
         <div>
-          <span className="lbl">Stage</span>
-          <ChipLink href={href(null, brand)} on={!stage}>All</ChipLink>
-          {SALES_STAGES.map((s) => <ChipLink key={s} href={href(s, brand)} on={stage === s}>{STAGE_LABEL[s]}</ChipLink>)}
-          <ChipLink href={href("archived", brand)} on={stage === "archived"}>Archived</ChipLink>
+          <div className="lbl gold" data-admin-deals-summary>{sum.count} deal{sum.count === 1 ? "" : "s"} · {money(sum.open)} open · {money(sum.booked)} booked</div>
+          <h1 className="gt">Deals</h1>
         </div>
-        <div>
-          <span className="lbl">Brand</span>
-          <ChipLink href={href(stage, null)} on={!brand}>All</ChipLink>
-          {PORTAL_BRANDS.map((b) => <ChipLink key={b} href={href(stage, b)} on={brand === b}><BrandMark brand={b} size="15px" /></ChipLink>)}
-          <ChipLink href={href(stage, "tbd")} on={brand === "tbd"}>Brand TBD</ChipLink>
+        <div className="dbtns">
+          <SheetForm label="+ Deal" title="New deal" action={createEventAction} testId="new-deal" buttonClass="btn pri"><EventFields clients={clients} /></SheetForm>
         </div>
       </div>
-      {groups.map(({ key, title, list }) => (
-        <section className="card" style={{ padding: "18px 22px" }} key={key} data-admin-stage={key}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, marginBottom: 6 }}>
-            <h3>{title}</h3>
-            <span className="lbl">{list.length} · {money(list.reduce((t, e) => t + (e.private?.value ?? 0), 0))}</span>
-          </div>
-          {list.length ? (
-            <div className="scroll">
-              <table className="etab">
-                <thead><tr><th>Event</th><th>Client</th><th>Date</th><th>Payments</th><th className="n">Value</th><th /></tr></thead>
-                <tbody>
-                  {list.map((e) => {
-                    const s = summaries.get(e.id)
-                    const next = nextDueText(s)
-                    const stale = !isArchived(e) && isStale(e, today)
-                    return (
-                      <tr key={e.id} data-admin-event={e.id}>
-                        <td>
-                          <BrandMark brand={e.brand} size="14px" />
-                          <span style={{ display: "block" }}>{e.name}</span>
-                          {key === "archived" ? <small style={{ color: "var(--mute)" }}>Was {STAGE_LABEL[e.sales_stage]}</small> : null}
-                          {key === "signed" && isDelivered(e, today) ? <small style={{ color: "var(--mute)" }}>Delivered</small> : null}
-                        </td>
-                        <td>{clientName(clients, e.client_id)}</td>
-                        <td style={{ whiteSpace: "nowrap", color: stale ? "#E8907A" : undefined }} data-admin-stale={stale || undefined}>{formatDate(e.date)}</td>
-                        <td data-admin-event-payments>
-                          <DealBadgePill badge={dealBadge(s)} />
-                          {next ? <small style={{ display: "block", color: "var(--mute)", marginTop: 4, whiteSpace: "nowrap" }}>{next}</small> : null}
-                        </td>
-                        <td className="n">{e.private?.value != null ? money(e.private.value) : "—"}</td>
-                        <td className="n" style={{ whiteSpace: "nowrap" }}>
-                          {key === "archived" ? (
-                            <ActionButton action={setDealArchivedAction} fields={{ event_id: e.id, archived: "0" }} testId="restore-deal">Restore</ActionButton>
-                          ) : null}{" "}
-                          <Link className="btn sm" href={clientHref(e.client_id, "events", e.id)}>Open →</Link>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : <EmptyBox title="None." />}
-        </section>
-      ))}
+
+      <div className="fbar">
+        <form action="/admin/events" method="get" role="search" className="dsearch">
+          {chip !== "all" ? <input type="hidden" name="stage" value={chip} /> : null}
+          {brand ? <input type="hidden" name="brand" value={brand} /> : null}
+          <label className="sr-only" htmlFor="deal-q">Search deals</label>
+          <input id="deal-q" type="search" name="q" defaultValue={q} placeholder="Search client or event" data-admin-deal-search />
+          <button type="submit" className="btn sm">Search</button>
+          {q ? <a className="btn sm" href={href({ stage: chip, brand })}>Clear</a> : null}
+        </form>
+        <div className="chips" role="group" aria-label="Stage" data-admin-stage-chips>
+          {chips.map(([k, label]) => (
+            <ChipLink key={k} href={href({ stage: k, brand, q })} on={chip === k}>{label}<span className="cc">{counts[k]}</span></ChipLink>
+          ))}
+        </div>
+        <div className="chips" role="group" aria-label="Brand" data-admin-brand-chips>
+          <ChipLink href={href({ stage: chip, q })} on={!brand}>All brands</ChipLink>
+          {PORTAL_BRANDS.map((b) => <ChipLink key={b} href={href({ stage: chip, brand: b, q })} on={brand === b}><BrandMark brand={b} size="13px" /></ChipLink>)}
+          <ChipLink href={href({ stage: chip, brand: "tbd", q })} on={brand === "tbd"}>Brand TBD</ChipLink>
+        </div>
+      </div>
+
+      <DealTable rows={rows} today={today} />
+      {chip === "archived" ? <p className="note">Lost deals. Open one and use ⋯ → Restore to put it back on the board.</p> : null}
     </>
   )
 }

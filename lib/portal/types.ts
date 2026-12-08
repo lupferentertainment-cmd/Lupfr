@@ -83,6 +83,8 @@ export type EventRow = {
   contract_status: ContractStatus
   signed_at: string | null
   signed_contract_path: string | null
+  /** 0011: one-line "Now" note set on the deal page; client-visible (client event page, phase 4). */
+  now_note: string | null
   created_at: string
   updated_at: string
 }
@@ -114,8 +116,17 @@ export type TodoRow = {
   due: string | null
   owner: "client" | "lupfr"
   done: boolean
+  /** 0011, admin-only: type tag on the deal page. "Client task" is derived from owner, not stored. */
+  kind?: TodoKind | null
   created_at: string
   updated_at: string
+}
+
+/** Task type tags (0011). Money-out tasks never carry an amount: no costs on the site. */
+export const TODO_KINDS = ["money_in", "money_out", "auto_email", "checklist"] as const
+export type TodoKind = (typeof TODO_KINDS)[number]
+export const TODO_KIND_LABEL: Record<TodoKind, string> = {
+  money_in: "Money in", money_out: "Money out", auto_email: "Auto email", checklist: "Checklist",
 }
 
 /** Client-safe projection (`public.client_todos`). */

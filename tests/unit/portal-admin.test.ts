@@ -132,7 +132,7 @@ describe("admin form input", () => {
 const ev = (o: Partial<AdminEvent>): AdminEvent => ({
   id: "e", client_id: "c", name: "E", start_time: null, end_time: null, venue: null, address: null, arrival_notes: null, dress_code: null,
   age_policy: null, ticket_url: null, day_of_contact: null, brand: null, sales_stage: "lead", date: null, time_note: null, location: null,
-  guests: null, brief: null, addons: [], steps: Array(8).fill("todo"), contract_status: "draft", signed_at: null, signed_contract_path: null,
+  guests: null, brief: null, addons: [], steps: Array(8).fill("todo"), contract_status: "draft", signed_at: null, signed_contract_path: null, now_note: null,
   created_at: "", updated_at: "", private: null, ...o,
 })
 

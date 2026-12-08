@@ -80,7 +80,7 @@ try {
     { event_id: event.id, label: "Test deposit", amount_cents: 50000, due_date: "2026-12-01", status: "scheduled", method: "stripe" },
     { event_id: event.id, label: "Test balance", amount_cents: 125000, due_date: "2027-01-20", status: "scheduled", method: "stripe" },
   ]).select().order("due_date"), "installments")
-  const eventUrl = `${BASE}/admin/clients/${client.id}/events?event=${event.id}`
+  const eventUrl = `${BASE}/admin/events/${event.id}` // deal page (portal v2 phase 2)
   const acts = async () => must(await db.from("activity_log").select("type, message").eq("event_id", event.id).order("created_at"), "activity")
 
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
@@ -136,7 +136,7 @@ try {
   check("invoice due date stored (Pacific day of Stripe's due date)", sentDep.invoice_due_date === pacificOf(inv.due_date), sentDep.invoice_due_date)
   const depRow = p.locator(`[data-admin-installment="${dep.id}"]`)
   check("re-invoiced row is no longer overdue", (await depRow.getAttribute("data-status")) === "invoiced")
-  check("deal badge no longer overdue", (await p.locator('[data-admin-deal-badge="overdue"]').count()) === 0)
+  check("Payments box: no overdue rows left", (await p.locator('[data-admin-payments-card] [data-status="overdue"]').count()) === 0)
   await p.locator(`[data-admin-open="installment-menu-${dep.id}"]`).click()
   check("details keep 'Originally due Dec 1, 2026'", (await p.locator("dialog[open] [data-admin-original-due]").innerText()).includes("Originally due Dec 1, 2026"))
   await p.keyboard.press("Escape")

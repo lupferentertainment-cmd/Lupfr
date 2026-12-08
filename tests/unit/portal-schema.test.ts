@@ -3,7 +3,7 @@ import path from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   ACTIVITY_ACTORS, ADMIN_ONLY_ACTIVITY_TYPES, CLIENT_SAFE_ACTIVITY_TYPES, CONTRACT_STATUSES, INSTALLMENT_STATUSES,
-  LEGACY_SALES_STAGES, PAYMENT_METHODS, PLANNING_STEPS, PORTAL_BRANDS, SALES_STAGES, SERVICE_TIERS,
+  LEGACY_SALES_STAGES, PAYMENT_METHODS, PLANNING_STEPS, PORTAL_BRANDS, SALES_STAGES, SERVICE_TIERS, TODO_KINDS,
 } from "@/lib/portal/types"
 
 const root = path.resolve(__dirname, "../..")
@@ -180,6 +180,22 @@ describe("portal migrations (static guards)", () => {
     const check = convert.match(/add constraint events_sales_stage_check check \(sales_stage in \(([^)]*)\)\)/)?.[1] ?? ""
     expect(check.split(",").map((s) => s.trim().replace(/'/g, ""))).toEqual([...SALES_STAGES])
     expect(convert).toContain("insert into public.audit_log")
+  })
+
+  it("0011: task type is admin-only, the Now note is client-visible; additive only (owner, 2026-12-08)", () => {
+    const sql = readSql("0011_task_kind_now_note.sql")
+    expect(sql).toMatch(/alter table public\.todos add column kind text/)
+    for (const k of TODO_KINDS) expect(sql).toContain(`'${k}'`)
+    expect(sql).toMatch(/alter table public\.events add column now_note text\s+check \(now_note is null or length\(now_note\) <= 140\)/)
+    expect(sql).not.toMatch(/\bupdate\s+public\.|\bdelete\s+from\b|drop column/i)
+    // client_events gains now_note at the end and still hides the stage and the contract path.
+    const v = sql.slice(sql.indexOf("create or replace view public.client_events"), sql.indexOf("from public.events e"))
+    expect(v.trim().endsWith("e.now_note")).toBe(true)
+    expect(v).not.toMatch(/e\.sales_stage,|signed_contract_path,|e\.addons/)
+    expect(sql).toContain("where e.client_id in (select portal_private.my_client_ids())")
+    // client_todos is not redefined, and no client view ever selects todos.kind.
+    expect(allSql).not.toMatch(/view public\.client_todos[\s\S]*?t\.kind[\s\S]*?from public\.todos/)
+    expect(sql).not.toContain("client_todos")
   })
 })
 
